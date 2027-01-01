@@ -49,15 +49,14 @@ addForm.onsubmit = async (event) => {
 const removing = new Set();          // ô camera được vẽ lại khi nó tắt, nên phải nhớ ở đây
 
 function removeButton(name) {
-  const button = element('button', 'danger', removing.has(name) ? 'Đang xóa...' : 'Xóa');
-  button.type = 'button';
+  const button = iconButton('trash', removing.has(name) ? 'Đang xóa...' : 'Xóa camera', 'danger');
   button.disabled = removing.has(name);
   button.onclick = async () => {
     if (!confirm(`Xóa ${name}? Camera này sẽ ngừng ghi hình và bị gỡ khỏi cấu hình.\n\n` +
                  'Bản ghi cũ vẫn còn trên Jetson tới khi quá hạn, nhưng web không tìm thấy chúng nữa.')) return;
     removing.add(name);
     button.disabled = true;
-    button.textContent = 'Đang xóa...';
+    setIcon(button, 'trash', 'Đang xóa...');
     try {
       await api('DELETE', `/api/cameras/${encodeURIComponent(name)}`);
     } catch (e) {
@@ -65,7 +64,7 @@ function removeButton(name) {
     }
     removing.delete(name);
     button.disabled = false;
-    button.textContent = 'Xóa';
+    setIcon(button, 'trash', 'Xóa camera');
     if ($('login').hidden) refresh();
   };
   return button;

@@ -62,8 +62,9 @@ function visibleCameras() {
   const visible = gridSize ? running.slice(gridPage * gridSize, (gridPage + 1) * gridSize) : running;
 
   sizeButtons.forEach((button, i) => button.setAttribute('aria-pressed', SIZES[i] === gridSize));
+  $('gridLabel').textContent = gridSize ? `${gridSize} ô` : 'Tất cả';
   $('pager').hidden = pages === 1;
-  $('pageNumber').textContent = `Trang ${gridPage + 1}/${pages}`;
+  $('pageNumber').textContent = `${gridPage + 1}/${pages}`;
   $('prevPage').disabled = gridPage === 0;
   $('nextPage').disabled = gridPage === pages - 1;
 

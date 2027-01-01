@@ -13,6 +13,33 @@ function element(tag, className, text) {
   return e;
 }
 
+// Biểu tượng khai báo ở đầu index.html
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const use = document.createElementNS(ns, 'use');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '#i-' + name);
+  svg.append(use);
+  return svg;
+}
+
+// Đổi biểu tượng và tên của nút. Chỉ vẽ lại khi có thay đổi, vì hàm này được gọi mỗi 2 giây
+function setIcon(button, name, label) {
+  if (button.title === label) return;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.replaceChildren(icon(name));
+}
+
+function iconButton(name, label, className = '') {
+  const button = element('button', 'icon-button ' + className);
+  button.type = 'button';
+  setIcon(button, name, label);
+  return button;
+}
+
 async function api(method, url, body) {
   let res;
   try {
@@ -102,12 +129,29 @@ async function command(camera, action) {
   if ($('login').hidden) await refresh();
 }
 
+// ---------- Thanh tổng quan ở cuối trang ----------
+function showSummary(id, label, value, bad) {
+  $(id).replaceChildren(label, element('b', '', value));
+  $(id).classList.toggle('error', bad);
+}
+
+onCameras.push(() => {
+  const running = cameras.filter((c) => c.state !== 'Stopped');
+  const online = running.filter((c) => c.state === 'Online');
+  const writing = online.filter((c) => c.recording && c.writing !== false).length;
+  const wanted = running.filter((c) => c.recording).length;
+  const mbps = online.reduce((sum, c) => sum + c.mbps, 0);
+  showSummary('sumOnline', 'Trực tuyến', `${online.length}/${cameras.length}`, online.length < running.length);
+  showSummary('sumRecording', 'Đang ghi', `${writing}/${cameras.length}`, writing < wanted);
+  showSummary('sumRate', 'Băng thông', `${mbps.toFixed(1)} Mbps`, false);
+});
+
 // ---------- Sáng / tối ----------
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  $('theme').textContent = theme === 'dark' ? 'Nền sáng' : 'Nền tối';
+  setIcon($('theme'), theme === 'dark' ? 'sun' : 'moon', theme === 'dark' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối');
 }
-setTheme(localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+setTheme(localStorage.getItem('theme') || 'dark');
 $('theme').onclick = () => {
   const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   localStorage.setItem('theme', theme);

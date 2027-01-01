@@ -123,20 +123,24 @@ function makeTile(name) {
   const bar = element('div', 'bar');
   const dot = element('span', 'dot');
   const stats = element('span', 'stats');
-  const full = element('button', '', 'Toàn màn hình');
+  const full = iconButton('full', 'Toàn màn hình');
   full.onclick = () => {
     if (screen.requestFullscreen) screen.requestFullscreen();
     else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();     // iPhone
   };
-  const off = element('button', '', 'Tắt');
+  const off = iconButton('power', 'Tắt camera');
   off.onclick = () => {
     if (confirm(`Tắt ${name}? Camera này sẽ ngừng ghi hình.`)) command(name, 'stop');
   };
-  const paused = element('span', 'paused');
-  const record = element('button');
-  const tile = { root, video, message, dot, stats, paused, record, recordBusy: false, player: null };
+  const badge = element('span', 'badge');
+  const record = iconButton('pause', 'Dừng ghi');
+  const actions = element('div', 'bar-actions');
+  const tile = { root, video, message, dot, stats, badge, record, recordBusy: false, player: null };
   record.onclick = () => toggleRecording(name, tile);
-  bar.append(dot, element('strong', '', name), paused, stats, record, full, off, removeButton(name));
+  const title = element('strong', '', name);
+  title.title = name;
+  actions.append(record, full, off, removeButton(name));
+  bar.append(dot, title, badge, stats, actions);
   root.append(screen, bar);
   return tile;
 }
@@ -149,7 +153,8 @@ async function toggleRecording(name, tile) {
   if (stop && !confirm(`Dừng ghi ${name}? Vẫn xem trực tiếp được, nhưng sẽ không có bản ghi cho tới khi bấm "Ghi lại".\n\n` +
                        'Hình sẽ đứng vài giây vì camera phải kết nối lại.')) return;
   tile.recordBusy = tile.record.disabled = true;
-  tile.record.textContent = stop ? 'Đang dừng...' : 'Đang bật...';
+  tile.badge.className = 'badge off';
+  tile.badge.textContent = stop ? 'Đang dừng ghi...' : 'Đang bật ghi...';
   await command(name, stop ? 'recording/stop' : 'recording/start');
   tile.recordBusy = false;
   const now = cameras.find((c) => c.name === name);
@@ -164,11 +169,15 @@ function storageBroken(c) {
 function showRecording(tile, camera) {
   const recording = camera.recording;
   tile.record.hidden = recording === undefined;       // camera_manager bản cũ chưa có chức năng này
-  tile.paused.textContent = storageBroken(camera) ? 'Ổ ghi lỗi' : 'Không ghi';
-  tile.paused.hidden = recording !== false && !storageBroken(camera);
   if (tile.recordBusy) return;
+  const broken = storageBroken(camera);
+  const state = broken ? 'broken' : recording === false ? 'off' : 'rec';
+  tile.badge.className = 'badge ' + state;
+  tile.badge.textContent = { broken: 'Ổ ghi lỗi', off: 'Không ghi', rec: 'REC' }[state];
+  // Mất hình thì không thể đang ghi, nên không hiện REC
+  tile.badge.hidden = recording === undefined || (state === 'rec' && camera.state !== 'Online');
   tile.record.disabled = false;
-  tile.record.textContent = recording ? 'Dừng ghi' : 'Ghi lại';
+  setIcon(tile.record, recording ? 'pause' : 'record', recording ? 'Dừng ghi' : 'Ghi lại');
 }
 
 function closeTile(tile) {
