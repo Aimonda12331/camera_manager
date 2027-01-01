@@ -25,21 +25,24 @@
       <a href="#recordings">Bản ghi</a>
     </nav>
     <span id="notice" class="error" role="status"></span>
+    <div id="gridControls" class="grid-controls">
+      <div id="pager" class="pager">
+        <button id="prevPage" type="button">Trước</button>
+        <span id="pageNumber"></span>
+        <button id="nextPage" type="button">Sau</button>
+      </div>
+      <details id="gridMenu" class="menu">
+        <summary>Lưới</summary>
+        <div id="sizes" class="menu-list" role="group" aria-label="Số ô trên màn hình"></div>
+      </details>
+    </div>
     <button id="addCamera" type="button">Thêm camera</button>
     <button id="theme" type="button"></button>
     <button id="logout" type="button">Đăng xuất</button>
   </header>
 
   <section id="tab-live" class="tab">
-    <div class="grid-bar">
-      <div id="sizes" class="sizes" role="group" aria-label="Số ô trên màn hình"></div>
-      <span id="gridInfo" class="muted" role="status"></span>
-      <div id="pager" class="pager">
-        <button id="prevPage" type="button">Trước</button>
-        <span id="pageNumber"></span>
-        <button id="nextPage" type="button">Sau</button>
-      </div>
-    </div>
+    <div id="gridInfo" class="error" role="status"></div>
     <div id="tiles" class="tiles"></div>
     <div id="stopped" class="stopped"></div>
   </section>
@@ -83,7 +86,17 @@
       </label>
       <div class="pair">
         <label>Tài khoản camera <input name="user" maxlength="512" autocomplete="off" autocapitalize="off"></label>
-        <label>Mật khẩu camera <input name="password" type="password" maxlength="512" autocomplete="new-password"></label>
+        <label>Mật khẩu camera
+          <span class="secret">
+            <input name="password" type="password" maxlength="512" autocomplete="new-password" autocapitalize="off" spellcheck="false">
+            <button id="showPassword" type="button" aria-label="Hiện mật khẩu" title="Hiện mật khẩu" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
+                <path class="slash" d="M4 20 20 4"/>
+              </svg>
+            </button>
+          </span>
+        </label>
       </div>
       <div class="pair">
         <label>Kiểu nén

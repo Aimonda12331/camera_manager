@@ -17,11 +17,22 @@ const sizeButtons = SIZES.map((n) => {
     gridSize = n;
     beforeZoom = null;
     localStorage.setItem('grid', n);
+    $('gridMenu').open = false;
     showTab();
   };
   return button;
 });
 $('sizes').append(...sizeButtons);
+
+// Bấm ra ngoài hoặc phím Esc thì đóng menu
+document.addEventListener('click', (e) => {
+  if (!$('gridMenu').contains(e.target)) $('gridMenu').open = false;
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !$('gridMenu').open) return;
+  $('gridMenu').open = false;
+  $('gridMenu').querySelector('summary').focus();
+});
 
 function turnPage(step) {
   gridPage += step;
@@ -56,10 +67,10 @@ function visibleCameras() {
   $('prevPage').disabled = gridPage === 0;
   $('nextPage').disabled = gridPage === pages - 1;
 
-  const hidden = running.filter((c) => !visible.includes(c));
-  const lost = hidden.filter((c) => c.state !== 'Online').map((c) => c.name);
-  $('gridInfo').textContent = !hidden.length ? ''
-    : `${hidden.length} camera không hiện vẫn đang chạy` + (lost.length ? `, trừ ${lost.join(', ')} không có hình` : '');
-  $('gridInfo').classList.toggle('error', lost.length > 0);
+  // Camera ở trang khác mà mất hình thì phải báo, vì người xem không nhìn thấy ô của nó
+  const lost = running.filter((c) => !visible.includes(c) && c.state !== 'Online').map((c) => c.name);
+  $('gridInfo').textContent = lost.length ? `Camera không hiện đang mất hình: ${lost.join(', ')}` : '';
   return visible;
 }
+
+onCameras.push((tab) => { $('gridControls').hidden = tab !== 'live'; });

@@ -11,6 +11,15 @@ function showType() {
 }
 addForm.type.onchange = showType;
 
+// Nút con mắt: hiện hoặc ẩn mật khẩu camera đang gõ
+function showPassword(show) {
+  const button = $('showPassword');
+  addForm.password.type = show ? 'text' : 'password';
+  button.setAttribute('aria-pressed', show);
+  button.title = show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu';
+}
+$('showPassword').onclick = () => showPassword(addForm.password.type === 'password');
+
 $('addCamera').onclick = () => {
   showType();
   addDialog.showModal();
@@ -18,6 +27,7 @@ $('addCamera').onclick = () => {
 $('addCancel').onclick = () => addDialog.close();
 addDialog.onclose = () => {          // gồm cả phím Esc. Xóa mật khẩu camera khỏi trang
   addForm.reset();
+  showPassword(false);
   $('addError').textContent = '';
 };
 

@@ -41,6 +41,14 @@ dialog .error { margin: 0; }
 dialog .error:empty { display: none; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .pair { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: 12px; }
+.secret { position: relative; }
+.secret input { padding-right: 42px; }
+.secret input::-ms-reveal { display: none; }       /* Edge có sẵn con mắt riêng, ẩn đi để khỏi hiện hai cái */
+.secret button { position: absolute; top: 1px; right: 1px; width: 38px; height: 36px; padding: 0; display: grid;
+  place-items: center; border: 0; background: none; color: var(--muted); }
+.secret button:hover { color: var(--accent); }
+.secret svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.secret [aria-pressed="false"] .slash { display: none; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 button.danger { color: var(--error); }
 
@@ -67,11 +75,20 @@ nav a.active { background: var(--accent); color: var(--on-accent); font-weight: 
 .tiles[data-size="6"] { grid-template: repeat(2, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); }
 .tiles[data-size="9"] { grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); }
 .tiles[data-size="16"] { grid-template: repeat(4, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr)); }
-.grid-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-.grid-bar button { padding: 3px 10px; font-size: 14px; }
-.sizes { display: flex; flex-wrap: wrap; gap: 4px; }
-.sizes [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-.pager { display: flex; align-items: center; gap: 8px; margin-left: auto; font-variant-numeric: tabular-nums; }
+#gridInfo:empty { display: none; }
+.grid-controls, .pager { display: flex; align-items: center; gap: 8px; }
+.pager { font-variant-numeric: tabular-nums; }
+
+/* Nút bấm vào mới hiện danh sách */
+.menu { position: relative; }
+.menu summary { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; list-style: none; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary:hover, .menu[open] summary { border-color: var(--accent); }
+.menu-list { position: absolute; z-index: 10; top: calc(100% + 6px); right: 0; min-width: 120px; padding: 4px; display: grid;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .2); }
+.menu-list button { border-color: transparent; text-align: left; }
+.menu-list button:hover { background: var(--bg); }
+.menu-list [aria-pressed="true"] { color: var(--accent); font-weight: 600; }
 
 .tile { display: flex; flex-direction: column; min-height: 0; overflow: hidden;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
@@ -104,5 +121,8 @@ th { color: var(--muted); font-weight: 600; }
   .app { height: auto; min-height: 100dvh; }
   .tiles, .tiles[data-count] { grid-template: none / minmax(0, 1fr); grid-auto-rows: auto; align-content: start; }
   .screen { flex: none; aspect-ratio: 16 / 9; }
+  header { position: relative; }
+  .menu { position: static; }               /* danh sách rộng bằng màn hình, không bị tràn ra ngoài */
+  .menu-list { left: 14px; right: 14px; }
   #tab-recordings { overflow-x: auto; }
 }
