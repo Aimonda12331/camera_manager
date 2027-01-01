@@ -1,0 +1,9 @@
+cameras:
+  - name: cam_a
+    url: rtsp://10.0.0.1:554/stream1
+    user: admin
+    password: "p@ss"
+    codec: h265
+  - name: cam_b
+    type: usb
+    device: /dev/video1

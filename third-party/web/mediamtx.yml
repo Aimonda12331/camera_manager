@@ -1,0 +1,29 @@
+# Cấu hình mediamtx: lấy RTSP, phát ra trình duyệt bằng WebRTC.
+# Các đường hình (paths) do server.py thêm vào lúc có người xem, không ghi ở đây.
+logLevel: info
+logDestinations: [stdout]
+
+# Hai cổng này chỉ mở trong máy. Người xem phải đi qua server.py để kiểm tra đăng nhập.
+api: yes
+apiAddress: 127.0.0.1:9997
+webrtc: yes
+webrtcAddress: 127.0.0.1:8889
+
+# Cổng truyền hình tới trình duyệt. Chỉ dùng được sau khi server.py đã cho phép.
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+
+rtsp: no        # cổng 8554 là của camera_manager
+rtmp: no
+hls: no
+srt: no
+moq: no
+
+authInternalUsers:
+  - user: any
+    ips: ['127.0.0.1']
+    permissions:
+      - action: read
+      - action: api
+
+paths: {}

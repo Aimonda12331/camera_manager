@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera Manager</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<form id="login" class="login" hidden>
+  <h1>Camera Manager</h1>
+  <label>Tài khoản <input name="user" autocomplete="username" required></label>
+  <label>Mật khẩu <input name="password" type="password" autocomplete="current-password" required></label>
+  <p id="loginError" class="error" role="alert"></p>
+  <button class="primary">Đăng nhập</button>
+</form>
+
+<div id="app" class="app" hidden>
+  <header>
+    <strong class="brand">Camera Manager</strong>
+    <nav>
+      <a href="#live">Trực tiếp</a>
+      <a href="#recordings">Bản ghi</a>
+    </nav>
+    <span id="notice" class="error" role="status"></span>
+    <button id="addCamera" type="button">Thêm camera</button>
+    <button id="theme" type="button"></button>
+    <button id="logout" type="button">Đăng xuất</button>
+  </header>
+
+  <section id="tab-live" class="tab">
+    <div id="tiles" class="tiles"></div>
+    <div id="stopped" class="stopped"></div>
+  </section>
+
+  <section id="tab-recordings" class="tab page" hidden>
+    <form id="filter" class="filter">
+      <label>Camera <select name="camera"><option value="">Tất cả</option></select></label>
+      <label>Từ <input name="from" type="datetime-local" required></label>
+      <label>Đến <input name="to" type="datetime-local" required></label>
+      <button class="primary">Tìm</button>
+    </form>
+    <p id="found" class="muted"></p>
+    <table>
+      <thead><tr><th>Camera</th><th>Bắt đầu</th><th>Kết thúc</th><th>Dung lượng</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="muted">Mở file bằng VLC. Nhiều trình duyệt không mở được MKV hoặc H.265.</p>
+  </section>
+</div>
+
+<dialog id="addDialog" aria-labelledby="addTitle">
+  <form id="addForm" autocomplete="off">
+    <h2 id="addTitle">Thêm camera</h2>
+    <label>Tên
+      <input name="name" required maxlength="32" pattern="[A-Za-z0-9_\-]+" placeholder="cam_3"
+             title="Chữ không dấu, số, _ và -" autocapitalize="off" spellcheck="false">
+      <small>Chữ không dấu, số, _ và -. Bản ghi được lưu trong thư mục cùng tên.</small>
+    </label>
+    <label>Loại
+      <select name="type">
+        <option value="rtsp">Camera IP (RTSP)</option>
+        <option value="usb">Camera USB cắm vào Jetson</option>
+      </select>
+    </label>
+
+    <fieldset data-type="rtsp">
+      <label>Địa chỉ RTSP
+        <input name="url" required maxlength="512" placeholder="rtsp://192.168.1.10:554/stream1"
+               inputmode="url" autocapitalize="off" spellcheck="false">
+        <small>Không ghi tài khoản vào địa chỉ.</small>
+      </label>
+      <div class="pair">
+        <label>Tài khoản camera <input name="user" maxlength="512" autocomplete="off" autocapitalize="off"></label>
+        <label>Mật khẩu camera <input name="password" type="password" maxlength="512" autocomplete="new-password"></label>
+      </div>
+      <div class="pair">
+        <label>Kiểu nén
+          <select name="codec" required>
+            <option value="">Chọn...</option>
+            <option value="h264">H.264</option>
+            <option value="h265">H.265</option>
+          </select>
+        </label>
+        <label>Đệm mạng (ms) <input name="latency_ms" type="number" min="0" max="5000" value="200" required></label>
+      </div>
+      <small>Kiểu nén phải đúng với cài đặt trong camera, sai thì không có hình.</small>
+    </fieldset>
+
+    <fieldset data-type="usb">
+      <label>Thiết bị <input name="device" required pattern="/dev/.+" value="/dev/video0" title="Ví dụ /dev/video0"></label>
+      <div class="pair">
+        <label>Rộng <input name="width" type="number" min="16" max="7680" value="1280" required></label>
+        <label>Cao <input name="height" type="number" min="16" max="4320" value="720" required></label>
+        <label>Hình/giây <input name="fps" type="number" min="1" max="120" value="30" required></label>
+      </div>
+      <small>Camera phải hỗ trợ MJPEG ở đúng khổ hình và số hình này.</small>
+    </fieldset>
+
+    <p id="addError" class="error" role="alert"></p>
+    <div class="actions">
+      <button id="addCancel" type="button">Hủy</button>
+      <button class="primary">Thêm</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+<script src="edit.js"></script>
+<script src="live.js"></script>
+<script src="recordings.js"></script>
+</body>
+</html>

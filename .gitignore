@@ -1,0 +1,9 @@
+.vscode
+build
+config/camera_IP.yaml*
+recordings 
+config/users.txt
+logs
+camera_manager.lock
+third-party/web/substreams.json
+__pycache__

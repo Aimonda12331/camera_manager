@@ -1,0 +1,168 @@
+#include "app/camera_manager.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <thread>
+
+#include "core/config_loader.hpp"
+#include "core/logger.hpp"
+#include "stream/rtsp_restreamer.hpp"
+
+static const auto kStopWait = std::chrono::seconds(20);    // đóng file mất tối đa khoảng 5 giây
+
+// Camera USB được nén lại thành H.264, xem CameraSource::buildUsb
+static Codec liveCodec(const CameraConfig& cfg) { return cfg.type == SourceType::USB ? Codec::H264 : cfg.codec; }
+
+CameraManager::CameraManager(const std::vector<CameraConfig>& cameras, RtspRestreamer& live,
+                             const std::string& configPath)
+    : configPath_(configPath), configs_(cameras), live_(live) {
+    for (const auto& cfg : configs_)         // gồm cả camera đang tắt, vì có thể bật lại sau
+        live_.addCamera(cfg.name, liveCodec(cfg));
+}
+
+CameraManager::~CameraManager() {
+    stop();
+    std::unique_lock<std::mutex> lock(mutex_);
+    stopped_.wait(lock, [this] { return stopping_.empty(); });     // các thread tắt camera còn dùng lớp này
+}
+
+void CameraManager::start() {
+    std::vector<CameraConfig> configs;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        configs = configs_;
+    }
+    for (const auto& cfg : configs) {
+        if (cfg.enabled) start(cfg.name);
+        else logInfo(cfg.name + ": đang tắt, bỏ qua");
+    }
+}
+
+// Phải đang giữ mutex_. Con trỏ chỉ dùng được tới khi nhả khóa
+const CameraConfig* CameraManager::findConfig(const std::string& name) const {
+    for (const auto& cfg : configs_)
+        if (cfg.name == name) return &cfg;
+    return nullptr;
+}
+
+// Trả về false nếu chờ quá lâu, ví dụ ổ ghi bị treo
+bool CameraManager::waitUntilStopped(std::unique_lock<std::mutex>& lock, const std::string& name) {
+    return stopped_.wait_for(lock, kStopWait, [&] { return stopping_.count(name) == 0; });
+}
+
+CommandResult CameraManager::start(const std::string& name) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!findConfig(name)) return CommandResult::NotFound;
+    if (!waitUntilStopped(lock, name) || name == removing_) return CommandResult::Busy;
+    const CameraConfig* cfg = findConfig(name);      // tìm lại, vì trong lúc chờ camera có thể đã bị xóa
+    if (!cfg) return CommandResult::NotFound;
+
+    const auto it = sessions_.find(name);
+    if (it != sessions_.end()) {
+        if (!it->second->finished()) return CommandResult::Ok;     // đang chạy rồi thì thôi
+        sessions_.erase(it);                 // phiên cũ đã thôi hẳn (sai mật khẩu, lỗi cài đặt): tạo phiên mới
+    }
+    auto session = std::make_unique<CameraSession>(*cfg, live_);
+    session->start();
+    sessions_[name] = std::move(session);
+    return CommandResult::Ok;
+}
+
+CommandResult CameraManager::stop(const std::string& name) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!findConfig(name)) return CommandResult::NotFound;
+    if (!waitUntilStopped(lock, name)) return CommandResult::Busy;
+    const auto it = sessions_.find(name);
+    if (it == sessions_.end()) return CommandResult::Ok;
+
+    // Đóng file có thể rất lâu nếu ổ ghi bị treo, nên làm ở thread riêng còn ở đây chỉ chờ có hạn.
+    // Tên nằm trong stopping_ tới khi xong, nên trong lúc đó không ai mở camera này lần nữa.
+    std::thread([this, name, session = std::move(it->second)]() mutable {
+        session.reset();
+        logInfo(name + ": " + toString(CameraState::Stopped));
+        std::lock_guard<std::mutex> done(mutex_);
+        stopping_.erase(name);
+        stopped_.notify_all();       // báo khi còn giữ khóa: destructor chỉ chạy tiếp sau khi thread này xong
+    }).detach();
+    sessions_.erase(it);
+    stopping_.insert(name);
+    return waitUntilStopped(lock, name) ? CommandResult::Ok : CommandResult::Busy;
+}
+
+CommandResult CameraManager::add(const CameraConfig& camera) {
+    std::lock_guard<std::mutex> edit(editMutex_);
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (findConfig(camera.name)) return CommandResult::Exists;
+    }
+    // Ghi file trước: ghi không được thì coi như chưa thêm gì. Không giữ mutex_ trong lúc ghi,
+    // vì ổ chậm sẽ làm API xem trạng thái phải chờ theo
+    if (!configPath_.empty() && !addCameraToFile(configPath_, camera)) return CommandResult::Exists;
+
+    live_.addCamera(camera.name, liveCodec(camera));       // phải có trước khi phiên bắt đầu chạy
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        configs_.push_back(camera);
+    }
+    logInfo(camera.name + ": đã thêm camera");
+    return camera.enabled ? start(camera.name) : CommandResult::Ok;
+}
+
+CommandResult CameraManager::remove(const std::string& name) {
+    std::lock_guard<std::mutex> edit(editMutex_);
+    bool wasRunning;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!findConfig(name)) return CommandResult::NotFound;
+        wasRunning = sessions_.count(name) > 0;
+        removing_ = name;                    // từ đây không ai bật lại camera này được
+    }
+    const auto cancel = [this] {
+        std::lock_guard<std::mutex> lock(mutex_);
+        removing_.clear();
+    };
+
+    // Dừng hẳn rồi mới xóa. Ổ ghi bị treo thì chưa xóa gì, người gọi thử lại sau
+    if (stop(name) != CommandResult::Ok) {
+        cancel();
+        return CommandResult::Busy;
+    }
+    try {
+        if (!configPath_.empty()) removeCameraFromFile(configPath_, name);
+    } catch (...) {
+        cancel();
+        if (wasRunning) start(name);         // không xóa được thì phải ghi hình tiếp
+        throw;
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        configs_.erase(std::remove_if(configs_.begin(), configs_.end(),
+                                      [&](const CameraConfig& c) { return c.name == name; }), configs_.end());
+        removing_.clear();
+    }
+    live_.removeCamera(name);
+    logInfo(name + ": đã xóa camera, bản ghi cũ được giữ lại");
+    return CommandResult::Ok;
+}
+
+void CameraManager::stop() {
+    std::map<std::string, std::unique_ptr<CameraSession>> sessions;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        sessions.swap(sessions_);
+    }
+    for (auto& s : sessions) s.second->requestStop();   // báo hết trước, để các camera dừng cùng lúc
+}   // sessions bị hủy ở đây: chờ từng thread kết thúc
+
+std::vector<CameraStatus> CameraManager::status() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<CameraStatus> list;
+    for (const auto& cfg : configs_) {
+        const auto it = sessions_.find(cfg.name);
+        if (it != sessions_.end()) list.push_back(it->second->status());
+        else list.push_back({cfg.name, stopping_.count(cfg.name) ? CameraState::Stopping : CameraState::Stopped,
+                             0.0, 0.0});
+    }
+    return list;
+}
+
