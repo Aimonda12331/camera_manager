@@ -35,7 +35,7 @@ Trình duyệt ──HTTP :8090──► server.py ──► API của camera_ma
 | `server.py` | Gửi giao diện, kiểm tra đăng nhập, chuyển tiếp yêu cầu, chạy kèm mediamtx |
 | `cameras.py` | Đọc `config/camera_IP.yaml`, tìm luồng phụ |
 | `mediamtx.yml` | Cấu hình mediamtx |
-| `static/` | Giao diện: `live.js` xem trực tiếp, `edit.js` thêm và xóa camera, `recordings.js` bản ghi, `app.js` phần chung |
+| `static/` | Giao diện: `live.js` xem trực tiếp, `grid.js` chia lưới, `edit.js` thêm và xóa camera, `recordings.js` bản ghi, `app.js` phần chung |
 | `build/` | mediamtx tải về, không đưa lên git |
 | `substreams.json` | Luồng phụ của từng camera, do `./camera.sh substream` tạo |
 

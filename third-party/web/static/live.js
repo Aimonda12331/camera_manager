@@ -116,6 +116,8 @@ function makeTile(name) {
   video.autoplay = true;
   video.playsInline = true;
   const message = element('p', 'message');
+  screen.title = 'Bấm đúp để phóng to hoặc thu nhỏ';
+  screen.ondblclick = () => toggleZoom(name);
   screen.append(video, message);
 
   const bar = element('div', 'bar');
@@ -149,7 +151,7 @@ function closeAllPlayers() {
 onCameras.push((tab) => {
   if (tab !== 'live') return closeAllPlayers();      // thẻ đang ẩn thì không tải hình
 
-  const shown = cameras.filter((c) => c.state !== 'Stopped');
+  const shown = visibleCameras();
   for (const [name, tile] of tiles) {
     if (shown.some((c) => c.name === name)) continue;
     closeTile(tile);
@@ -172,13 +174,13 @@ onCameras.push((tab) => {
     }
   }
 
-  // Chỉ xếp lại khi danh sách đổi, vì gỡ thẻ video ra rồi gắn lại sẽ làm hình bị dừng
+  // Chỉ thêm và bớt ô cần đổi, vì gỡ thẻ video ra rồi gắn lại sẽ làm hình bị dừng
   const box = $('tiles');
   const want = shown.map((c) => tiles.get(c.name).root);
-  if (want.length !== box.children.length || want.some((e, i) => e !== box.children[i])) {
-    box.replaceChildren(...want);
-  }
+  for (const e of [...box.children]) if (!want.includes(e)) e.remove();
+  want.forEach((e, i) => { if (e !== box.children[i]) box.insertBefore(e, box.children[i] || null); });
   box.dataset.count = want.length;
+  box.dataset.size = gridSize;
   if (!want.length) box.append(element('p', 'empty', 'Không có camera nào đang chạy'));
 
   const stopped = cameras.filter((c) => c.state === 'Stopped');

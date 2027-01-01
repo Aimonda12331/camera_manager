@@ -31,6 +31,15 @@
   </header>
 
   <section id="tab-live" class="tab">
+    <div class="grid-bar">
+      <div id="sizes" class="sizes" role="group" aria-label="Số ô trên màn hình"></div>
+      <span id="gridInfo" class="muted" role="status"></span>
+      <div id="pager" class="pager">
+        <button id="prevPage" type="button">Trước</button>
+        <span id="pageNumber"></span>
+        <button id="nextPage" type="button">Sau</button>
+      </div>
+    </div>
     <div id="tiles" class="tiles"></div>
     <div id="stopped" class="stopped"></div>
   </section>
@@ -109,6 +118,7 @@
 
 <script src="app.js"></script>
 <script src="edit.js"></script>
+<script src="grid.js"></script>
 <script src="live.js"></script>
 <script src="recordings.js"></script>
 </body>
