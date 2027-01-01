@@ -28,9 +28,9 @@ static std::string quote(const std::string& text) {
 }
 
 static std::string toJson(const CameraStatus& s) {
-    char numbers[64];
-    std::snprintf(numbers, sizeof(numbers), ",\"fps\":%.1f,\"mbps\":%.2f,\"recording\":%s}", s.fps, s.mbps,
-                  s.recording ? "true" : "false");
+    char numbers[128];
+    std::snprintf(numbers, sizeof(numbers), ",\"fps\":%.1f,\"mbps\":%.2f,\"recording\":%s,\"writing\":%s}",
+                  s.fps, s.mbps, s.recording ? "true" : "false", s.writing ? "true" : "false");
     return "{\"name\":" + quote(s.name) + ",\"state\":" + quote(toString(s.state)) + numbers;
 }
 
@@ -94,6 +94,9 @@ static std::string tokenOf(const httplib::Request& req) {
 
 HttpServer::HttpServer(CameraManager& manager, Auth& auth, KeepDays& keepDays, const std::string& recordings)
     : server_(new httplib::Server) {
+    // Mọi yêu cầu đều là form ngắn. Mặc định của httplib là 100 MB, người chưa đăng nhập cũng gửi được
+    server_->set_payload_max_length(64 * 1024);
+
     // Chạy trước mọi đường dẫn: chưa đăng nhập thì chỉ gọi được /api/login
     server_->set_pre_routing_handler([&auth](const httplib::Request& req, httplib::Response& res) {
         if (req.path == "/api/login" || auth.check(tokenOf(req)))
@@ -239,11 +242,11 @@ HttpServer::HttpServer(CameraManager& manager, Auth& auth, KeepDays& keepDays, c
 
 HttpServer::~HttpServer() { stop(); }
 
-void HttpServer::start(int port) {
-    if (!server_->bind_to_port("0.0.0.0", port))
-        throw std::runtime_error("không mở được cổng HTTP " + std::to_string(port));
+void HttpServer::start(int port, const std::string& address) {
+    if (!server_->bind_to_port(address, port))
+        throw std::runtime_error("không mở được cổng HTTP " + address + ":" + std::to_string(port));
     thread_ = std::thread([this] { server_->listen_after_bind(); });
-    logInfo("API chạy ở cổng " + std::to_string(port));
+    logInfo("API chạy ở " + address + ":" + std::to_string(port));
 }
 
 void HttpServer::stop() {

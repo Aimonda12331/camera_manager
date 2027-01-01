@@ -33,7 +33,7 @@ Danh sách dưới đây dựa trên mã nguồn. "Đã có" nghĩa là đã vi�
 ### Quản lý camera
 - Mỗi camera có thread và pipeline riêng, camera này lỗi không làm dừng camera khác.
 - Năm trạng thái: `Connecting`, `Online`, `Offline`, `AuthFailed`, `Stopped`.
-- Tự kết nối lại khi mất kết nối hoặc khi 10 giây không có hình. Sai mật khẩu thì dừng thử, để camera không khóa tài khoản.
+- Tự kết nối lại khi mất kết nối hoặc khi 10 giây không có hình. Camera từ chối đăng nhập thì thử lại rất thưa, để camera không khóa tài khoản.
 - Đo FPS và bitrate thực tế mỗi 5 giây, ghi codec và độ phân giải ra log.
 - Bật/tắt từng camera khi chương trình đang chạy. Không bao giờ có hai phiên cùng mở một camera.
 - File cấu hình không có camera nào (`cameras: []`) thì chương trình vẫn chạy, để thêm bằng API.
@@ -44,8 +44,8 @@ Danh sách dưới đây dựa trên mã nguồn. "Đã có" nghĩa là đã vi�
 - Khi dừng, chờ tối đa 5 giây để đóng file cuối.
 - Mỗi phút kiểm tra một lần: xóa file quá số ngày lưu (mặc định 7, đổi được trên web), và xóa dần file cũ nhất khi ổ đầy quá 90%. Luôn chừa lại lượng bản ghi bằng 10% ổ, để dữ liệu khác làm đầy ổ thì bản ghi không bị xóa sạch.
 - Giờ của máy chưa đồng bộ thì không xóa theo ngày. Khi giờ được chỉnh lại, các file ghi lúc sai giờ không bị coi là file cũ.
-- Không ghi đè file đã có. Ổ ghi lỗi hoặc còn dưới 200 MB thì tạm ngừng ghi và thử lại, giãn dần tới 30 giây một lần.
-- Ổ đứng dưới khoảng 10 giây thì không mất hình. Ổ treo lâu thì lệnh tắt camera trả lời sau 20 giây, và chương trình vẫn thoát được sau khoảng 26 giây.
+- Không ghi đè file đã có. Ổ ghi lỗi hoặc còn dưới 200 MB thì tạm ngừng ghi, vẫn xem trực tiếp được, và khoảng 60 giây thử ghi lại một lần.
+- Ổ đứng dưới khoảng 10 giây thì không mất hình. Ổ treo lâu hơn thì mất bản ghi nhưng vẫn xem trực tiếp được. Khi đó lệnh tắt camera trả lời sau 20 giây, và chương trình vẫn thoát được sau khoảng 26 giây.
 
 ### REST API
 - Xem danh sách và trạng thái camera, bật hoặc tắt một camera, ở cổng 8080.
@@ -95,7 +95,7 @@ Danh sách dưới đây dựa trên mã nguồn. "Đã có" nghĩa là đã vi�
 
 - API và web chạy HTTP, không mã hóa. Chỉ dùng trong LAN tin cậy hoặc qua VPN.
 - Ghi lúc sai giờ thì tên file vẫn giữ giờ sai đó.
-- Ổ ghi đầy hẳn hoặc không ghi được thì camera đó cũng không xem trực tiếp được, tới khi ổ dùng lại được.
+- Bản sửa lỗi đợt 2 mới thử trên PC, chưa build và chạy trên Jetson.
 - Tình huống ổ treo, ổ đầy mới thử bằng giả lập trên PC, chưa thử với ổ thật trên Jetson.
 - Chi tiết các lỗi đã sửa: xem [BAO_CAO_REVIEW.md](BAO_CAO_REVIEW.md).
 - Ngưỡng ổ đầy, độ dài file và các cổng đang đặt cứng trong mã nguồn.

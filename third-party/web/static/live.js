@@ -3,7 +3,7 @@
 const STATES = {
   Connecting: 'Đang kết nối camera...',
   Offline: 'Camera mất kết nối, đang tự thử lại',
-  AuthFailed: 'Sai tài khoản hoặc mật khẩu camera',
+  AuthFailed: 'Camera từ chối đăng nhập, kiểm tra tài khoản và mật khẩu',
   Stopping: 'Đang tắt...',
 };
 const tiles = new Map();       // tên camera → { root, player, ... }
@@ -132,7 +132,7 @@ function makeTile(name) {
   off.onclick = () => {
     if (confirm(`Tắt ${name}? Camera này sẽ ngừng ghi hình.`)) command(name, 'stop');
   };
-  const paused = element('span', 'paused', 'Không ghi');
+  const paused = element('span', 'paused');
   const record = element('button');
   const tile = { root, video, message, dot, stats, paused, record, recordBusy: false, player: null };
   record.onclick = () => toggleRecording(name, tile);
@@ -153,12 +153,19 @@ async function toggleRecording(name, tile) {
   await command(name, stop ? 'recording/stop' : 'recording/start');
   tile.recordBusy = false;
   const now = cameras.find((c) => c.name === name);
-  if (now) showRecording(tile, now.recording);
+  if (now) showRecording(tile, now);
 }
 
-function showRecording(tile, recording) {
+// Muốn ghi, đang có hình mà vẫn không ghi được
+function storageBroken(c) {
+  return c.recording && c.state === 'Online' && c.writing === false;
+}
+
+function showRecording(tile, camera) {
+  const recording = camera.recording;
   tile.record.hidden = recording === undefined;       // camera_manager bản cũ chưa có chức năng này
-  tile.paused.hidden = recording !== false;
+  tile.paused.textContent = storageBroken(camera) ? 'Ổ ghi lỗi' : 'Không ghi';
+  tile.paused.hidden = recording !== false && !storageBroken(camera);
   if (tile.recordBusy) return;
   tile.record.disabled = false;
   tile.record.textContent = recording ? 'Dừng ghi' : 'Ghi lại';
@@ -192,7 +199,7 @@ onCameras.push((tab) => {
     const tile = tiles.get(c.name);
     const online = c.state === 'Online';
     tile.dot.classList.toggle('on', online);
-    showRecording(tile, c.recording);
+    showRecording(tile, c);
     tile.stats.textContent = online ? `${c.fps.toFixed(0)} fps, ${c.mbps.toFixed(1)} Mbps` : '';
     if (online && !tile.player) {
       tile.player = new Player(c.name, tile.video, (text) => { tile.message.textContent = text; });

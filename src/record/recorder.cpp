@@ -3,6 +3,8 @@
 #include <ctime>
 #include <stdexcept>
 
+#include <unistd.h>      // access
+
 #include "core/local_time.hpp"
 #include "core/logger.hpp"
 #include "record/retention.hpp"
@@ -32,12 +34,23 @@ static gchar* makeFileName(GstElement*, guint, gpointer folder) {
 
 static void freeFolder(gpointer folder, GClosure*) { g_free(folder); }
 
-GstElement* Recorder::createBin(const std::string& folder) {
+static GstPadProbeReturn onWrite(GstPad*, GstPadProbeInfo*, gpointer lastWrite) {
+    *static_cast<std::atomic<gint64>*>(lastWrite) = g_get_monotonic_time();
+    return GST_PAD_PROBE_OK;
+}
+
+void Recorder::prepare(const std::string& folder) {
     if (g_mkdir_with_parents(folder.c_str(), 0755) != 0)
         throw StorageError("không tạo được thư mục ghi hình: " + folder);
+    if (access(folder.c_str(), W_OK) != 0)        // ví dụ thẻ nhớ lỗi nên bị chuyển sang chỉ đọc
+        throw StorageError("không có quyền ghi vào thư mục: " + folder);
     const DiskSpace disk = readDisk(folder);
     if (disk.total > 0 && disk.free < kMinFreeBytes)
         throw StorageError("ổ ghi đã đầy, chỉ còn " + std::to_string(static_cast<int>(disk.free / 1e6)) + " MB");
+}
+
+GstElement* Recorder::createBin(const std::string& folder, std::atomic<gint64>& lastWrite) {
+    prepare(folder);
 
     GstElement* bin = gst_bin_new(nullptr);
     try {
@@ -47,7 +60,9 @@ GstElement* Recorder::createBin(const std::string& folder) {
         GstElement* muxer = gst_element_factory_make("matroskamux", nullptr);
         if (!muxer) throw std::runtime_error("thiếu phần tử GStreamer: matroskamux");
 
-        // Chứa được 10 giây hình: thẻ nhớ, ổ USB đôi khi đứng vài giây, lúc đó không được làm nghẽn camera
+        // Chứa được 10 giây hình: thẻ nhớ, ổ USB đôi khi đứng vài giây, lúc đó không được làm nghẽn camera.
+        // Ổ đứng lâu hơn thì bỏ hình cũ (leaky), nếu không cả nhánh xem trực tiếp cũng đứng theo
+        gst_util_set_object_arg(G_OBJECT(queue), "leaky", "downstream");
         g_object_set(queue, "max-size-time", static_cast<guint64>(10 * GST_SECOND),
                      "max-size-bytes", 20u * 1024 * 1024, "max-size-buffers", 0u, nullptr);
 
@@ -60,6 +75,10 @@ GstElement* Recorder::createBin(const std::string& folder) {
         // 3. Nối lại
         if (!gst_element_link_pads(queue, "src", split, "video"))
             throw std::runtime_error("không nối được queue - splitmuxsink");
+
+        GstPad* out = gst_element_get_static_pad(queue, "src");
+        gst_pad_add_probe(out, GST_PAD_PROBE_TYPE_BUFFER, onWrite, &lastWrite, nullptr);
+        gst_object_unref(out);
 
         // 4. Đưa đầu vào của queue ra ngoài hộp, đặt tên "sink"
         GstPad* in = gst_element_get_static_pad(queue, "sink");

@@ -14,3 +14,7 @@ std::chrono::milliseconds reconnectDelay(int failures) {
     (void)failures;
      return std::chrono::seconds(giay) + std::chrono::milliseconds (ngauNhien(rng));
 }
+
+std::chrono::minutes authRetryDelay(bool worked, int failures) {
+    return std::chrono::minutes(worked && failures <= 2 ? 1 : 30);
+}

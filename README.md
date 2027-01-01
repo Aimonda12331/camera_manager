@@ -166,8 +166,8 @@ File nằm ở `recordings/<tên camera>/<ngày>_<giờ>.mkv`, 5 phút một fil
 
 Mỗi lần chờ cộng thêm ngẫu nhiên tối đa 0,5 giây, để các camera không kết nối lại cùng lúc. Khi `Online`, số lần lỗi về 0. Mỗi lần kết nối lại, chương trình dựng pipeline mới từ đầu.
 
-Nếu sai mật khẩu, camera chuyển sang `AuthFailed` và không tự thử lại, để tránh bị camera khóa tài khoản.
+Nếu sai mật khẩu, camera chuyển sang `AuthFailed` và chỉ thử lại 30 phút một lần, để tránh bị camera khóa tài khoản. Mật khẩu từng dùng được thì hai lần đầu chỉ chờ 1 phút.
 
 ## Lưu ý bảo mật
 
-API cần đăng nhập nhưng chạy HTTP, không mã hóa. Chỉ dùng trong mạng LAN tin cậy hoặc qua VPN, không mở cổng 8080 ra Internet.
+API cần đăng nhập nhưng chạy HTTP, không mã hóa. Chỉ dùng trong mạng LAN tin cậy hoặc qua VPN, không mở cổng 8080 ra Internet. Nếu chỉ dùng trang web thì chạy `CAM_API_BIND=127.0.0.1 ./camera.sh restart --cam` để máy khác không gọi thẳng API được.

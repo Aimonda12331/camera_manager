@@ -47,6 +47,51 @@ async function search() {
 
 filter.onsubmit = (event) => { event.preventDefault(); search(); };
 
+// ---------- Bật, tắt ghi ----------
+// Áp dụng cho camera đang chọn trong ô lọc, hoặc cho tất cả
+let recordBusy = false;
+
+function chosenCameras() {
+  return cameras.filter((c) => c.recording !== undefined && (!filter.camera.value || c.name === filter.camera.value));
+}
+
+function showRecordControl() {
+  const list = chosenCameras();
+  $('recordControl').hidden = !list.length;      // camera_manager bản cũ chưa có chức năng này
+  if (!list.length || recordBusy) return;
+  const target = filter.camera.value || 'tất cả';
+  const on = list.filter((c) => c.recording).length;
+  // Bản cũ không có writing, khi đó chỉ biết camera có đang chạy hay không
+  const writing = list.filter((c) => c.recording && c.state === 'Online' && c.writing !== false).length;
+  const broken = list.filter(storageBroken).length;
+  $('recordInfo').textContent = `Đang ghi ${writing}/${list.length} camera.` +
+    (broken ? ` ${broken} camera không ghi được vì ổ ghi lỗi.` : '');
+  $('recordInfo').classList.toggle('error', broken > 0);
+  $('recordStop').textContent = `Dừng ghi ${target}`;
+  $('recordStart').textContent = `Ghi lại ${target}`;
+  $('recordStop').hidden = on === 0;
+  $('recordStart').hidden = on === list.length;
+}
+
+async function setRecording(on) {
+  const list = chosenCameras().filter((c) => c.recording !== on).map((c) => c.name);
+  if (!on && !confirm(`Dừng ghi ${list.join(', ')}? Vẫn xem trực tiếp được, nhưng sẽ không có bản ghi cho tới khi bấm "Ghi lại".`)) return;
+  recordBusy = $('recordStop').disabled = $('recordStart').disabled = true;
+  $('recordInfo').textContent = on ? 'Đang bật ghi...' : 'Đang dừng ghi, chờ đóng file...';
+  const errors = [];
+  await Promise.all(list.map((name) =>
+    api('POST', `/api/cameras/${encodeURIComponent(name)}/recording/${on ? 'start' : 'stop'}`)
+      .catch((e) => errors.push(`${name}: ${e.message}`))));
+  recordBusy = $('recordStop').disabled = $('recordStart').disabled = false;
+  if (!$('login').hidden) return;                // vừa hết phiên đăng nhập
+  if (errors.length) alert(errors.join('\n'));
+  await refresh();
+  search();
+}
+$('recordStop').onclick = () => setRecording(false);
+$('recordStart').onclick = () => setRecording(true);
+filter.camera.onchange = showRecordControl;
+
 let opened = false;
 onCameras.push((tab) => {
   if (tab !== 'recordings') { opened = false; return; }
@@ -57,6 +102,7 @@ onCameras.push((tab) => {
     select.replaceChildren(new Option('Tất cả', ''), ...names.map((n) => new Option(n, n)));
     select.value = names.includes(chosen) ? chosen : '';
   }
+  showRecordControl();
   if (opened) return;                // chỉ tự tìm lúc vừa mở thẻ
   opened = true;
   const now = new Date();

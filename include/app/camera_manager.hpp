@@ -39,11 +39,14 @@ public:
     /// Chạy các camera có `enabled: true`
     void start();
 
-    /// Chờ tất cả camera đang chạy dừng hẳn
+    /// Bắt đầu dừng mọi camera và không nhận lệnh nữa. Không chờ, các lệnh đang chờ trả về Busy
+    void requestStop();
+
+    /// Gọi requestStop() rồi chờ tất cả camera đang chạy dừng hẳn. Sau đó không bật lại được
     void stop();
 
     /**
-     * @brief Bật một camera. Camera đang chạy thì giữ nguyên.
+     * @brief Bật một camera. Camera đang chạy thì giữ nguyên, đang chờ kết nối lại thì thử ngay.
      *
      * Camera đang được tắt thì cả hai lệnh bật và tắt đều chờ tắt xong rồi mới làm tiếp,
      * để không bao giờ có hai phiên cùng mở một camera.
@@ -94,15 +97,19 @@ public:
 
 private:
     const CameraConfig* findConfig(const std::string& name) const;
+    void startSession(const CameraConfig& cfg);
+    void restartAfterFailedRemove(const std::string& name);
     bool waitUntilStopped(std::unique_lock<std::mutex>& lock, const std::string& name);
 
     const std::string configPath_;
     std::mutex editMutex_;                                            ///< Mỗi lúc chỉ một lệnh thêm hoặc xóa. Khóa trước mutex_
     std::vector<CameraConfig> configs_;                               ///< Mọi camera trong YAML
     RtspRestreamer& live_;
-    mutable std::mutex mutex_;                                        ///< Bảo vệ configs_, sessions_, stopping_, removing_, notRecording_
+    mutable std::mutex mutex_;                                        ///< Bảo vệ mọi biến dưới và configs_
     std::map<std::string, std::unique_ptr<CameraSession>> sessions_;  ///< Chỉ camera đang chạy
     std::set<std::string> stopping_;                                  ///< Camera đang tắt dở
+    std::set<std::string> restart_;                                   ///< Tắt xong thì bật lại, vì lệnh xóa không thành
+    bool closing_ = false;                                            ///< Chương trình đang thoát, không nhận lệnh nữa
     std::set<std::string> notRecording_;                              ///< Camera được cho dừng ghi
     std::string removing_;                                            ///< Camera đang bị xóa, rỗng nếu không có
     std::condition_variable stopped_;                                 ///< Báo khi một camera tắt xong

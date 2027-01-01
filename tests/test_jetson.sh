@@ -155,6 +155,9 @@ mapfile -t cams < <(online_cameras)
 expect "bật camera không tồn tại" 404 "$(call -d "" "$API/api/cameras/khong_co/start")"
 expect "xóa camera không tồn tại" 404 "$(call -X DELETE "$API/api/cameras/khong_co")"
 expect "dừng ghi camera không tồn tại" 404 "$(call -d "" "$API/api/cameras/khong_co/recording/stop")"
+head -c 100000 /dev/zero > "$TMP/big"
+expect "yêu cầu quá lớn khi chưa đăng nhập thì bị từ chối" 413 \
+       "$(curl -s -m 10 -o /dev/null -w '%{http_code}' --data-binary "@$TMP/big" "$API/api/login")"
 expect "xem dung lượng bản ghi" 200 "$(call "$API/api/storage")"
 keep="$(grep -o '"keep_days":[0-9]*' "$TMP/body" | cut -d: -f2)"
 expect "đổi số ngày lưu sai" 400 "$(call -d "keep_days=0" "$API/api/storage")"
@@ -271,7 +274,7 @@ if [ "$FULL" = 1 ] && [ "${#cams[@]}" -gt 0 ]; then
     if [ -f "$log" ]; then
         # Một phiên luôn báo Offline trước khi Connecting lần nữa, nên hai Connecting liền nhau là hai phiên chồng nhau
         overlaps="$(tail -n "+$((before + 1))" "$log" | awk -v c="$cam:" '
-            $(NF-1) == c && $NF == "Offline"    {open = 0}
+            $(NF-1) == c && ($NF == "Offline" || $NF == "AuthFailed") {open = 0}
             $(NF-1) == c && $NF == "Connecting" {if (open) n++; open = 1}
             BEGIN {open = 1} END {print n + 0}')"
         expect "không có hai phiên cùng mở camera" 0 "$overlaps"

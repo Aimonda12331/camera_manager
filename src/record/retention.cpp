@@ -1,6 +1,7 @@
 #include "record/retention.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include <glib.h>
 #include <glib/gstdio.h>
@@ -74,20 +75,29 @@ static bool diskTooFull(const DiskSpace& disk, double freed) {
 
 std::vector<VideoFile> selectOldVideos(std::vector<VideoFile> files, std::time_t now, int maxDays,
                                        DiskSpace disk, bool clockOk) {
-    std::sort(files.begin(), files.end(),
-              [](const VideoFile& a, const VideoFile& b) { return a.modified < b.modified; });
+    // File có giờ ở tương lai: được ghi trước khi đồng hồ bị lùi (mất điện, máy không có pin đồng hồ).
+    // Chúng cũ hơn mọi file ghi sau đó, nên phải xếp trước chứ không phải cuối cùng
+    const auto future = [now](const VideoFile& f) { return std::difftime(f.modified, now) > kClockJumpSeconds; };
+    std::sort(files.begin(), files.end(), [&](const VideoFile& a, const VideoFile& b) {
+        return future(a) != future(b) ? future(a) : a.modified < b.modified;
+    });
     double remaining = 0;
     for (const VideoFile& f : files) remaining += f.size;
 
     std::vector<VideoFile> selected;
     double freed = 0;
+    bool makeRoom = true;
     for (const VideoFile& f : files) {       // từ cũ nhất tới mới nhất
         const double age = std::difftime(now, f.modified);
-        if (age < kKeepRecentSeconds) break;
+        if (!future(f) && age < kKeepRecentSeconds) break;
 
         const bool expired = clockOk && age > maxDays * 24.0 * 3600.0;
-        const bool makeRoom = diskTooFull(disk, freed) && remaining - f.size >= kMinRecordings * disk.total;
-        if (!expired && !makeRoom) break;    // file này còn giữ thì các file mới hơn cũng giữ
+        // Đã giữ một file vì đủ chỗ thì các file mới hơn cũng giữ
+        makeRoom = makeRoom && diskTooFull(disk, freed) && remaining - f.size >= kMinRecordings * disk.total;
+        if (!expired && !makeRoom) {
+            if (future(f)) continue;         // sau nhóm này vẫn có thể có file quá số ngày lưu
+            break;
+        }
 
         selected.push_back(f);
         freed += f.size;
@@ -97,7 +107,8 @@ std::vector<VideoFile> selectOldVideos(std::vector<VideoFile> files, std::time_t
 }
 
 // Mất điện thì Jetson có thể chạy với giờ cũ, tới khi có mạng mới nhảy về giờ đúng. Các file ghi trong lúc
-// đó sẽ trông như rất cũ và bị xóa nhầm, nên phải dời giờ sửa file theo đúng khoảng đã nhảy
+// đó sẽ trông như rất cũ và bị xóa nhầm, nên phải dời giờ sửa file theo đúng khoảng đã nhảy.
+// Giờ bị chỉnh lùi trong lúc chạy cũng vậy: không dời thì file đang ghi trông như ở tương lai
 void Retention::fixTimesAfterClockJump(std::vector<VideoFile>& files) {
     const std::time_t wall = std::time(nullptr);
     const std::int64_t steady = g_get_monotonic_time() / G_USEC_PER_SEC;
@@ -105,8 +116,8 @@ void Retention::fixTimesAfterClockJump(std::vector<VideoFile>& files) {
     else {
         const std::time_t expected = lastWall_ + (steady - lastSteady_);     // giờ cũ nếu không bị chỉnh
         const std::time_t jump = wall - expected;
-        if (jump > kClockJumpSeconds) {
-            logInfo("giờ của máy vừa được chỉnh tới " + std::to_string(jump) + " giây");
+        if (std::abs(std::difftime(wall, expected)) > kClockJumpSeconds) {
+            logInfo("giờ của máy vừa được chỉnh " + std::to_string(jump) + " giây");
             for (VideoFile& f : files) {
                 if (f.modified < startWall_ || f.modified > expected) continue;   // không phải ghi lúc sai giờ
                 struct utimbuf times = {f.modified + jump, f.modified + jump};

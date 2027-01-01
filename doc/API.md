@@ -71,8 +71,8 @@ Kết quả `200`:
 
 ```json
 [
-  {"name": "cam_1", "state": "Online", "fps": 25.0, "mbps": 1.93, "recording": true},
-  {"name": "usb_1", "state": "Stopped", "fps": 0.0, "mbps": 0.00, "recording": true}
+  {"name": "cam_1", "state": "Online", "fps": 25.0, "mbps": 1.93, "recording": true, "writing": true},
+  {"name": "usb_1", "state": "Stopped", "fps": 0.0, "mbps": 0.00, "recording": true, "writing": false}
 ]
 ```
 
@@ -82,7 +82,8 @@ Kết quả `200`:
 | `state` | chuỗi | Trạng thái, xem bảng dưới |
 | `fps` | số | Số khung hình nhận được mỗi giây |
 | `mbps` | số | Tốc độ dữ liệu hình, tính bằng megabit mỗi giây |
-| `recording` | đúng/sai | `false` khi đã cho dừng ghi bằng API. Camera chỉ thật sự ghi khi `Online` và mục này là `true` |
+| `recording` | đúng/sai | `false` khi đã cho dừng ghi bằng API. Đây là lựa chọn của người dùng, không phải tình trạng ghi |
+| `writing` | đúng/sai | Đang thật sự ghi. `Online`, `recording` là `true` mà `writing` là `false` thì ổ ghi bị đầy, lỗi hoặc treo. Vẫn xem trực tiếp được, và chương trình tự ghi lại khi ổ dùng được |
 
 `fps` và `mbps` cập nhật mỗi 5 giây. Khoảng 5 giây đầu sau khi camera `Online`, hai số này có thể vẫn là 0. Khi camera không `Online`, chúng luôn là 0.
 
@@ -91,7 +92,7 @@ Kết quả `200`:
 | `Connecting` | Đang kết nối |
 | `Online` | Đang nhận hình |
 | `Offline` | Mất kết nối hoặc gặp lỗi. Mất kết nối hay lỗi ổ ghi thì tự thử lại, lỗi cài đặt thì không |
-| `AuthFailed` | Sai tài khoản hoặc mật khẩu, không tự thử lại |
+| `AuthFailed` | Camera từ chối đăng nhập. Tự thử lại 30 phút một lần để camera không khóa tài khoản. Nếu mật khẩu này từng dùng được thì hai lần đầu chỉ chờ 1 phút |
 | `Stopping` | Đang tắt dở, chờ đóng file |
 | `Stopped` | Đã tắt |
 
@@ -159,7 +160,7 @@ curl -H "Authorization: Bearer $TOKEN" -d "" http://<IP>:8080/api/cameras/cam_1/
 
 `200` chưa có nghĩa là camera đã có hình. Gọi `GET /api/cameras` và chờ `state` thành `Online`.
 
-Camera đang `AuthFailed`: gọi `start` để thử lại. Nếu đã sửa mật khẩu trong file cấu hình thì phải chạy lại chương trình.
+Camera đang `AuthFailed`: gọi `start` để thử lại ngay. Nếu đã sửa mật khẩu trong file cấu hình thì phải chạy lại chương trình.
 
 ## POST /api/cameras/{name}/stop
 
@@ -317,4 +318,5 @@ vlc "rtsp://admin:$TOKEN@<IP>:8554/cam_1"
 - **Thêm và xóa thì được lưu lại** vào file cấu hình. Chương trình ghi lại cả file, nên các dòng ghi chú trong đó bị mất. Bản đầu tiên được giữ ở `config/camera_IP.yaml.bak`.
 - **POST không có body vẫn phải gửi `Content-Length: 0`.** Với curl thì dùng `-d ""`. Nếu chỉ dùng `-X POST`, lệnh có thể bị chậm thêm 5 giây.
 - **`404` không có nội dung** nghĩa là sai đường dẫn hoặc sai phương thức, ví dụ gọi `stop` bằng GET.
-- **Không kết nối được (`ECONNREFUSED`)** nghĩa là chương trình chưa chạy, hoặc chưa mở cổng 8080.
+- **`413`** nghĩa là nội dung gửi lên quá 64 KB.
+- **Không kết nối được (`ECONNREFUSED`)** nghĩa là chương trình chưa chạy, chưa mở cổng 8080, hoặc đang đặt `CAM_API_BIND=127.0.0.1` nên chỉ gọi được từ trong Jetson.

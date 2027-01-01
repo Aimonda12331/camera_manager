@@ -52,10 +52,11 @@ public:
 
     /**
      * @brief Mở cổng và chạy trong thread riêng.
-     * @param port cổng TCP, mở trên mọi địa chỉ của máy
+     * @param port cổng TCP
+     * @param address 0.0.0.0 là mọi địa chỉ của máy, 127.0.0.1 là chỉ chương trình trong máy gọi được
      * @throw std::runtime_error không mở được cổng
      */
-    void start(int port);
+    void start(int port, const std::string& address = "0.0.0.0");
 
     /// Đóng cổng và chờ thread kết thúc. Chưa chạy thì không làm gì
     void stop();

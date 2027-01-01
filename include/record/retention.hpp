@@ -33,6 +33,8 @@ DiskSpace readDisk(const std::string& folder);
  * - hoặc ổ dùng quá 90%, nhưng luôn chừa lại lượng bản ghi bằng 10% ổ. Nhờ vậy khi ổ đầy vì
  *   dữ liệu khác thì bản ghi không bị xóa sạch
  *
+ * File có giờ sửa ở tương lai được coi là cũ nhất, vì chỉ có thể ghi trước khi đồng hồ bị lùi.
+ *
  * @param files mọi bản ghi đang có
  * @param now giờ hiện tại
  * @param maxDays số ngày giữ bản ghi

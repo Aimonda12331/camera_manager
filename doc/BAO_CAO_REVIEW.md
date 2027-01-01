@@ -1,6 +1,64 @@
 # Báo cáo review và sửa lỗi camera_manager
 
-Ngày: 01/01/2027
+Ngày: 01/01/2027. Có hai đợt, đợt 2 làm sau khi thêm chức năng thêm/xóa camera, dừng ghi và đổi số ngày lưu.
+
+# Đợt 2
+
+Review tìm được 11 mục, gồm 6 lỗi chắc chắn và 5 nghi ngờ. **10 mục đã sửa. Mục 11 (mật khẩu không mã hóa) mới giảm được một phần**, và phải tự bật.
+
+Code mới **chưa được build và chạy trên Jetson**. Mọi bài thử dưới đây chạy trên PC Windows với GStreamer 1.28.8, còn Jetson dùng bản 1.14.5.
+
+## Các mục đã sửa
+
+| # | Mức | Vấn đề | Sau khi sửa |
+|---|---|---|---|
+| 1 | Cao | Người chưa đăng nhập gửi yêu cầu lớn tới API làm cạn RAM | API từ chối yêu cầu quá 64 KB, trả `413` |
+| 2 | Cao | Mất điện làm đồng hồ lùi, ổ đầy trên 90%: xóa bản ghi **mới** và giữ bản ghi cũ | File có giờ ở tương lai được coi là cũ nhất nên bị xóa trước. Giờ bị chỉnh lùi khi đang chạy cũng được xử lý |
+| 3 | Cao, hiếm | Tắt camera đúng lúc máy hết RAM hoặc hết thread thì chương trình sập | Camera được tắt trực tiếp, chương trình chạy tiếp |
+| 4 | Vừa | Ổ đầy hoặc ghi lỗi thì mất luôn hình trực tiếp | Vẫn xem được, khoảng 60 giây thử ghi lại một lần. Web báo "Ổ ghi lỗi" |
+| 5 | Vừa | Ổ bị treo thì hình trực tiếp đứng theo, và camera không tự kết nối lại được | Chỉ nhánh ghi bị mất hình. Sau khoảng 15 giây thì báo trong log và trên web |
+| 6 | Vừa | Camera từ chối đăng nhập một lần thì ngừng ghi cho tới khi có người bật lại | Mật khẩu từng dùng được: thử lại sau 1 phút, hai lần. Sau đó, hoặc mật khẩu chưa từng đúng: 30 phút một lần |
+| 7 | Thấp | Xóa camera không thành vì ổ treo thì camera bị tắt luôn | Camera tự chạy lại khi tắt xong |
+| 8 | Thấp | Camera tự ngắt kết nối thì chờ thừa 5 giây, log báo nhầm là file chưa đóng xong | Kết nối lại ngay, không báo nhầm |
+| 9 | Thấp | Thoát khi có lệnh API đang chờ thì các camera khác có thể không kịp đóng file | Mọi camera bắt đầu đóng file ngay, lệnh đang chờ trả lời ngay |
+| 10 | Thấp | Biến báo dừng được hai thread đọc mà không đồng bộ | Dùng `std::atomic<bool>` |
+| 11 | Tùy mạng | Mật khẩu đi qua mạng không mã hóa | **Sửa một phần:** đặt `CAM_API_BIND=127.0.0.1` thì máy khác không gọi thẳng API được. Mặc định vẫn mở như cũ. Trang web cổng 8090 vẫn chưa mã hóa |
+
+Sửa thêm một lỗi cùng nguyên nhân với mục 2: khi đồng hồ bị lùi, web ghi "Đang ghi" cho mọi bản ghi cũ nên không tải về được.
+
+## Bằng chứng
+
+Camera RTSP giả phát H.264. Lỗi được tạo bằng cách chèn vào bản sao của code, thời gian chờ được rút ngắn để thử nhanh. Cùng một bài thử được chạy trên code trước và sau khi sửa.
+
+| # | Cách thử | Trước | Sau |
+|---|---|---|---|
+| 1 | Gửi 4 yêu cầu 95 MB, không có token | RAM lên 434 MB | `413`, RAM cao nhất 8 MB |
+| 2 | 40 file cũ, lùi đồng hồ 10 ngày, thêm 3 file mới, ổ dùng 95% | Xóa 3 file mới | Xóa 5 file cũ nhất |
+| 3 | Giả lập không tạo được thread khi tắt camera | Chương trình sập | Tắt được và bật lại được |
+| 4 | Ổ còn 100 MB, và lỗi không mở được file khi đang ghi | Không xem được. Với lỗi mở file, chương trình còn bị treo khi thoát, phải ép dừng | Vẫn xem được, ổ tốt lại thì tự ghi |
+| 5 | Ổ treo 14 giây khi đang có người xem | Hình đứng | Hình vẫn chạy, ổ hết treo thì ghi tiếp |
+| 6 | Camera từ chối đăng nhập rồi chấp nhận lại | Không tự chạy lại | Tự chạy lại |
+| 7 | Xóa camera khi ổ treo | Camera bị tắt luôn | Camera chạy lại |
+| 8 | Camera đóng kết nối | Kết nối lại sau 6,3 giây, log báo nhầm | Sau 1,5 giây, không báo nhầm |
+| 9 | Thoát khi lệnh tắt đang chờ | Không thử | Lệnh trả lời trong chưa tới 1 giây |
+| 11 | Gọi API từ địa chỉ mạng LAN khi đặt `127.0.0.1` | Không thử | Không kết nối được |
+
+- Mỗi tình huống của mục 3 tới 9 được chạy 3 lần trên code mới, lần nào cũng đạt.
+- Mục 10 sửa dựa trên đọc code, không có bài thử riêng.
+- File MKV ghi trong lúc thử đều đọc được.
+- Các test có sẵn đã chạy lại và đạt: `core`, `manager`, `edit_camera`, `retention`, `recordings`. `auth` và `log_file` chưa chạy lại, phần code của chúng không đổi.
+
+## Cần thử trên Jetson
+
+1. `./camera.sh stop`, rồi `bash tests/test_jetson.sh --full`. Bài này build, chạy test tự động, và thử dừng ghi, ghi lại.
+2. Rút nguồn khi ổ đã dùng trên 90%, bật lại, kiểm tra bản ghi mới nhất vẫn còn.
+3. Chạy liên tục 72 giờ: `bash tests/monitor.sh start 72`.
+
+## Dung lượng thẻ nhớ
+
+Bản ghi đang nằm trên thẻ nhớ. Theo trang Bản ghi lúc 16:45 ngày 01/01/2027, mỗi camera tốn khoảng 72 MB cho 5 phút, tức là **4 camera tốn khoảng 3,5 GB mỗi giờ**. Ổ chỉ còn trống 6,65 GB, nên chưa tới 2 giờ là bắt đầu xóa bản ghi cũ, dù số ngày lưu đặt là 7. Muốn giữ đủ 7 ngày cần khoảng 580 GB.
+
+# Đợt 1
 
 Review tìm được 14 mục, gồm 8 lỗi chắc chắn và 6 nghi ngờ. Cả 14 mục đã được sửa. Phần lớn đã được thử riêng trên PC; mục 5 (trùng cổng) chưa được thử, mục 3, 6 và 14 chưa có bài thử riêng so sánh trước và sau khi sửa.
 
@@ -64,12 +122,12 @@ Bảng trên là kết quả trên PC với camera RTSP giả. Ổ treo và ổ 
 ## Không thấy vấn đề
 
 - Mật khẩu RTSP không lộ trong log.
-- Sai mật khẩu camera: dừng thử ngay, tránh bị khóa tài khoản.
+- Sai mật khẩu camera: không thử dồn dập, tránh bị khóa tài khoản.
 - Mất mạng rồi có lại: tự kết nối, người đang xem không phải mở lại.
 
 ## Giới hạn còn lại
 
-- Ổ không ghi được thì camera đó cũng không xem trực tiếp được.
+- Ổ bị treo đúng lúc camera mất kết nối thì camera đó chỉ kết nối lại được khi ổ hết treo.
 - Ghi lúc sai giờ thì tên file vẫn mang giờ sai.
 - Jetson không có mạng từ lúc khởi động thì không xóa file theo ngày, chỉ xóa khi ổ đầy.
 - Đăng xuất không ngắt người đang xem trực tiếp.

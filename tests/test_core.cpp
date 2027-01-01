@@ -20,6 +20,10 @@ int main(int argc, char** argv) {
     // Số lần lỗi rất lớn cũng không được tràn số thành âm
     for (int failures : {1, 5, 32, 1000}) CHECK(reconnectDelay(failures).count() > 0);
 
+    // Bị từ chối đăng nhập: mật khẩu từng dùng được thì thử lại sớm hai lần, còn lại thì rất thưa
+    CHECK(authRetryDelay(true, 1).count() == 1 && authRetryDelay(true, 2).count() == 1);
+    CHECK(authRetryDelay(true, 3).count() == 30 && authRetryDelay(false, 1).count() == 30);
+
     const auto cams = loadCameras(argv[1]);
     CHECK(cams.size() == 2);
     CHECK(cams.at(0).codec == Codec::H265);

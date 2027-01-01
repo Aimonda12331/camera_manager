@@ -77,6 +77,22 @@ int main() {
     // File vừa ghi có thể đang mở: không bao giờ xóa
     CHECK(selectOldVideos({{"dang_ghi", kNow - 10, 50}}, kNow, 0, {100, 0}, true).empty());
 
+    // Mất điện làm đồng hồ lùi 10 ngày, ổ dùng 95%: xóa 5 file cũ nhất, không đụng vào file vừa ghi
+    const std::time_t back = kNow - 10 * kDay;
+    files = hourly(40);
+    for (int i = 1; i <= 3; ++i) files.push_back({"moi", back - i * 300, 1});
+    selected = selectOldVideos(files, back, 7, {100, 5}, false);
+    CHECK(selected.size() == 5);
+    for (int i = 0; i < 5 && i < static_cast<int>(selected.size()); ++i)
+        CHECK(selected[i].path == std::to_string(40 - i));
+
+    // Chưa kịp ghi file mới nào thì vẫn phải xóa được khi ổ đầy
+    CHECK(selectOldVideos(hourly(40), back, 7, {100, 5}, false).size() == 5);
+
+    // Có file ở tương lai thì file quá số ngày lưu vẫn bị xóa
+    selected = selectOldVideos({{"tuong_lai", kNow + kDay, 1}, {"cu", kNow - 8 * kDay, 1}}, kNow, 7, {100, 50}, true);
+    CHECK(selected.size() == 1 && selected[0].path == "cu");
+
     std::cout << (g_failed ? "có lỗi\n" : "đạt hết\n");
     return g_failed ? 1 : 0;
 }

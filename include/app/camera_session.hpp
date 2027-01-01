@@ -5,6 +5,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <string>
 #include <thread>
 
@@ -19,7 +20,7 @@ enum class CameraState {
     Connecting,   ///< Đang kết nối
     Online,       ///< Đang nhận hình
     Offline,      ///< Mất kết nối hoặc gặp lỗi
-    AuthFailed,   ///< Sai tài khoản hoặc mật khẩu, không tự thử lại để camera không khóa tài khoản
+    AuthFailed,   ///< Sai tài khoản hoặc mật khẩu. Thử lại rất thưa để camera không khóa tài khoản
     Stopping,     ///< Đang tắt dở, chờ đóng file
     Stopped       ///< Đã tắt
 };
@@ -34,6 +35,7 @@ struct CameraStatus {
     double fps;    ///< Số khung hình nhận được mỗi giây, 0 khi không Online
     double mbps;   ///< Tốc độ dữ liệu hình (megabit mỗi giây), 0 khi không Online
     bool recording;   ///< false khi người dùng đã cho dừng ghi, lúc đó vẫn xem trực tiếp được
+    bool writing;     ///< Đang thật sự ghi. recording là true mà Online vẫn không ghi thì ổ ghi có vấn đề
 };
 
 /// Một camera: có thread và pipeline riêng, nên camera hỏng không ảnh hưởng camera khác.
@@ -65,6 +67,9 @@ public:
     /// Còn file đang mở hoặc sắp mở
     bool writing() const { return writing_; }
 
+    /// Đang chờ kết nối lại thì thử ngay, không chờ nữa
+    void retryNow() { retryNow_ = true; }
+
     /// Đã thôi hẳn, không tự thử lại nữa (ví dụ sai mật khẩu)
     bool finished() const { return finished_; }
 
@@ -72,11 +77,18 @@ public:
     CameraState state() const { return state_; }
 
     /// Trạng thái kèm số đo hiện tại
-    CameraStatus status() const { return {cfg_.name, state_, fps_, mbps_, recording_}; }
+    CameraStatus status() const {
+        const CameraState s = state_;
+        return {cfg_.name, s, fps_, mbps_, recording_, s == CameraState::Online && writing_ && !stalled_};
+    }
 
 private:
     void run();                  ///< Kết nối, lỗi thì chờ rồi kết nối lại
-    void runOnce(bool record);   ///< Một lần kết nối, tới khi lỗi, dừng, hoặc recording_ khác record
+    /// Một lần kết nối, tới khi lỗi hoặc dừng. Trả về true nếu chỉ thoát để chuyển giữa ghi và không ghi
+    bool runOnce(bool record);
+    bool shouldSwitch(bool record);
+    void waitToRetry(std::chrono::milliseconds delay, bool wanted);   ///< Thoát sớm nếu recording_ khác wanted
+    std::string folder() const { return "recordings/" + cfg_.name; }
     bool handleMessage(GstMessage* msg);   ///< Trả về false khi kết nối đã hỏng
     void setState(CameraState s);
 
@@ -89,6 +101,11 @@ private:
     std::atomic<CameraState> state_{CameraState::Offline};
     std::atomic<double> fps_{0.0};       ///< Đo mỗi 5 giây, 0 khi không Online
     std::atomic<double> mbps_{0.0};
+    std::atomic<bool> stalled_{false};     ///< Hình vẫn tới nhưng ổ ghi bị treo
+    std::atomic<bool> retryNow_{false};    ///< Xem retryNow()
     int failures_ = 0;           ///< Số lần lỗi liên tiếp
+    int authFailures_ = 0;       ///< Số lần bị từ chối đăng nhập liên tiếp
+    bool wasOnline_ = false;     ///< Mật khẩu này từng dùng được
+    gint64 storageRetryAt_ = 0;  ///< Ổ ghi lỗi: tới lúc này mới thử ghi lại
     std::thread thread_;
 };

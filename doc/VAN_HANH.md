@@ -69,7 +69,8 @@ Thêm camera H.265 xong thì chạy lại `./camera.sh substream` để web xem 
 
 - **Lưới:** bấm nút "Lưới" ở thanh trên cùng rồi chọn 1, 2, 4, 6, 9, 16 ô hoặc tất cả. Có nhiều camera hơn số ô thì hiện thêm nút Trước, Sau. Bấm đúp vào hình để phóng to một camera, bấm đúp lần nữa để quay lại. Camera không hiện vẫn ghi hình, chỉ ngừng truyền tới trình duyệt.
 - **Số ngày lưu:** thẻ Bản ghi, nút "Đổi số ngày lưu", từ 1 tới 365 ngày cho mọi camera. Giảm số ngày thì bản ghi cũ hơn bị xóa trong khoảng 1 phút, không lấy lại được. Ổ đầy quá 90% thì file cũ nhất vẫn bị xóa sớm hơn.
-- **Nút "Dừng ghi" chỉ ngừng lưu file**, vẫn xem trực tiếp được. Camera đó hiện chữ "Không ghi", bấm "Ghi lại" để lưu tiếp. Hình đứng vài giây sau mỗi lần bấm. Khi chương trình chạy lại, mọi camera đều ghi.
+- **Nút "Dừng ghi" chỉ ngừng lưu file**, vẫn xem trực tiếp được. Thẻ Trực tiếp có nút cho từng camera. Thẻ Bản ghi có nút cho tất cả, hoặc cho camera đang chọn trong ô lọc. Camera đó hiện chữ "Không ghi", bấm "Ghi lại" để lưu tiếp. Hình đứng vài giây sau mỗi lần bấm. Khi chương trình chạy lại, mọi camera đều ghi.
+- **Chữ "Ổ ghi lỗi"** nghĩa là camera vẫn có hình nhưng không ghi được, vì ổ đầy, lỗi hoặc bị treo. Xem lý do bằng `./camera.sh log`. Chương trình tự ghi lại khi ổ dùng được.
 - **Nút "Tắt" làm camera đó ngừng ghi hình.** Camera bị tắt nằm ở cuối trang, bấm "Bật" để chạy lại. Khi chương trình chạy lại, camera theo mục `enabled` trong file cấu hình.
 - Đăng nhập dùng được 12 giờ. camera_manager chạy lại thì phải đăng nhập lại.
 - Hình được giải mã trên máy mở web, Jetson chỉ chuyển tiếp.
@@ -80,7 +81,7 @@ Thêm camera H.265 xong thì chạy lại `./camera.sh substream` để web xem 
 |---|---|
 | 8090 TCP | Trang web |
 | 8189 UDP và TCP | Hình trực tiếp trên web |
-| 8080 TCP | API, xem [API.md](API.md) |
+| 8080 TCP | API, xem [API.md](API.md). Đặt `CAM_API_BIND=127.0.0.1` khi bật thì chỉ gọi được từ trong Jetson |
 | 8554 TCP | RTSP, xem bằng VLC |
 
 Tất cả đều không mã hóa. Chỉ dùng trong mạng LAN tin cậy hoặc qua VPN, không mở ra Internet.

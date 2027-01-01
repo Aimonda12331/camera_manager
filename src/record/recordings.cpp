@@ -1,6 +1,7 @@
 #include "record/recordings.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 #include <regex>
 
@@ -52,7 +53,7 @@ std::vector<Recording> listRecordings(const std::string& folder, const std::stri
         if (!to.empty() && start.substr(0, to.size()) > to) continue;
 
         list.push_back({camera, name, start, end, static_cast<std::int64_t>(info.st_size),
-                        std::difftime(now, info.st_mtime) < kOpenSeconds});
+                        std::abs(std::difftime(now, info.st_mtime)) < kOpenSeconds});   // giờ máy có thể bị lùi
     }
     g_dir_close(dir);
     std::sort(list.begin(), list.end(),

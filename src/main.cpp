@@ -1,6 +1,7 @@
 // Chạy: ./camera_manager [file cấu hình]     mặc định: config/camera_IP.yaml
 //       ./camera_manager --add-user TEN    thêm tài khoản API, hoặc đổi mật khẩu
 
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
@@ -28,8 +29,10 @@
 
 static const char* const kUsersFile = "config/users.txt";
 
-static volatile std::sig_atomic_t g_stop = 0;
-static void onSignal(int) { g_stop = 1; }
+// Hàm xử lý tín hiệu chỉ được dùng atomic loại không khóa
+static std::atomic<bool> g_stop{false};
+static_assert(ATOMIC_BOOL_LOCK_FREE == 2, "atomic<bool> phải không khóa");
+static void onSignal(int) { g_stop = true; }
 
 // ./camera_manager --add-user TEN: hỏi mật khẩu rồi lưu, không chạy camera
 static int addUser(const std::string& user) {
@@ -93,7 +96,10 @@ int main(int argc, char** argv) {
 
         KeepDays keepDays("config/keep_days.txt");
         HttpServer api(manager, auth, keepDays, "recordings");
-        startServer("API", [&api] { api.start(8080); });
+        // Mặc định mở cho cả mạng. Chỉ dùng qua web thì đặt CAM_API_BIND=127.0.0.1 để máy khác không gọi thẳng được
+        const char* bind = std::getenv("CAM_API_BIND");
+        const std::string address = bind && *bind ? bind : "0.0.0.0";
+        startServer("API", [&] { api.start(8080, address); });
 
         Retention retention;
         auto nextCleanup = std::chrono::steady_clock::now();
@@ -113,7 +119,8 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
         }
         logInfo("đang dừng...");
-        api.stop();       // ngừng nhận lệnh trước, rồi mới dừng camera
+        manager.requestStop();    // mọi camera bắt đầu đóng file ngay, không phải chờ lệnh API đang chạy dở
+        api.stop();
         manager.stop();   // đóng file ghi trước, vì quan trọng hơn người xem
         live.stop();
     } catch (const std::exception& e) {

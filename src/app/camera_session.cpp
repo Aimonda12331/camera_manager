@@ -14,10 +14,13 @@
 #include "stream/rtsp_restreamer.hpp"
 
 static const gint64 kStableTime = 30 * G_USEC_PER_SEC;
+static const gint64 kStorageRetry = 60 * G_USEC_PER_SEC;     // ổ ghi lỗi thì chừng này mới thử ghi lại
+static const gint64 kWriteStall = 15 * G_USEC_PER_SEC;       // hình vẫn tới mà không ghi được: ổ đang bị treo
 
 // Số liệu của luồng hình, onData ghi còn vòng lặp trong runOnce đọc
 struct StreamStats {
     std::atomic<gint64> lastData;    // lần cuối có hình
+    std::atomic<gint64> lastWrite;   // lần cuối nhánh ghi nhận được hình
     std::atomic<int> frames{0};      // số khung hình từ lần báo trước
     std::atomic<gint64> bytes{0};    // số byte hình từ lần báo trước
         GstClockTime lastPts = GST_CLOCK_TIME_NONE;   // chỉ onData dùng
@@ -49,6 +52,10 @@ void CameraSession::start() {
 
 void CameraSession::setState(CameraState s) {
     state_ = s;
+    if (s == CameraState::Online) {
+        wasOnline_ = true;
+        authFailures_ = 0;
+    }
     if (s != CameraState::Online) {   // mất kết nối thì không giữ số cũ
         fps_ = 0.0;
         mbps_ = 0.0;
@@ -126,13 +133,30 @@ struct ObjectCloser {
     void operator()(gpointer p) const { gst_object_unref(p); }
 };
 
-void CameraSession::runOnce(bool record) {
+// Có phải dựng lại pipeline để chuyển giữa ghi và không ghi hay không
+bool CameraSession::shouldSwitch(bool record) {
+    if (record || !recording_) return record != recording_;
+
+    // Muốn ghi mà đang không ghi được vì ổ lỗi: lâu lâu xem ổ đã dùng lại được chưa
+    if (g_get_monotonic_time() < storageRetryAt_) return false;
+    try {
+        Recorder::prepare(folder());
+        return true;
+    } catch (const StorageError& e) {
+        logError(cfg_.name + ": vẫn chưa ghi được: " + e.what());
+        storageRetryAt_ = g_get_monotonic_time() + kStorageRetry;
+        return false;
+    }
+}
+
+bool CameraSession::runOnce(bool record) {
     setState(CameraState::Connecting);
     CameraSource source(cfg_);
 
     const gint64 startTime = g_get_monotonic_time();
     StreamStats stats;               // tạo trước pipeline để bị hủy sau, vì onData còn dùng
     stats.lastData = startTime;
+    stats.lastWrite = startTime;
 
     // Phần tử nào tạo xong thì giao ngay cho pipeline giữ, để có lỗi cũng không rò rỉ.
     // tee chia luồng nén làm hai nhánh: ghi file (nếu record) và xem trực tiếp
@@ -141,7 +165,7 @@ void CameraSession::runOnce(bool record) {
     gst_bin_add(GST_BIN(pipeline), source.bin());
     GstElement* recorder = nullptr;
     if (record) {
-        recorder = Recorder().createBin("recordings/" + cfg_.name);
+        recorder = Recorder().createBin(folder(), stats.lastWrite);
         gst_bin_add(GST_BIN(pipeline), recorder);
     }
     GstElement* live = live_.createBin(cfg_.name);
@@ -170,11 +194,19 @@ void CameraSession::runOnce(bool record) {
 
     const auto wanted = static_cast<GstMessageType>(
         GST_MESSAGE_ASYNC_DONE | GST_MESSAGE_ERROR | GST_MESSAGE_EOS);
-    while (ok && !stop_ && recording_ == record) {
+    bool ended = false;              // camera tự kết thúc luồng, file đã đóng xong
+    bool switching = false;
+    while (ok && !stop_) {
+        if ((switching = shouldSwitch(record))) break;
         // Chờ từng 200 ms để còn kiểm tra stop_
         if (GstMessage* msg = gst_bus_timed_pop_filtered(bus, 200 * GST_MSECOND, wanted)) {
+            ended = GST_MESSAGE_TYPE(msg) == GST_MESSAGE_EOS;
+            // Lỗi từ nhánh ghi là lỗi của ổ, không phải của camera: chuyển sang chỉ xem trực tiếp
+            const bool storage = recorder && GST_MESSAGE_TYPE(msg) == GST_MESSAGE_ERROR &&
+                                 gst_object_has_as_ancestor(GST_MESSAGE_SRC(msg), GST_OBJECT(recorder));
             ok = handleMessage(msg);
             gst_message_unref(msg);
+            if (storage) throw StorageError("không ghi được vào ổ");
         }
         // Không có nhánh ghi thì GStreamer không báo ASYNC_DONE, nên có hình là coi như Online
         if (ok && !record && state_ == CameraState::Connecting && stats.lastData > startTime)
@@ -206,15 +238,23 @@ void CameraSession::runOnce(bool record) {
             if (state_ == CameraState::Online) logInfo(cfg_.name + text);
         }
 
+        // Ổ bị treo thì nhánh ghi tự bỏ hình, người xem trực tiếp không bị ảnh hưởng
+        const bool stalled = record && stats.lastData - stats.lastWrite > kWriteStall;
+        if (stalled != stalled_) {
+            if (stalled) logError(cfg_.name + ": ổ ghi bị treo, đang mất bản ghi");
+            else logInfo(cfg_.name + ": ổ ghi hoạt động lại");
+            stalled_ = stalled;
+        }
+
         if (ok && g_get_monotonic_time() - stats.lastData > 10 * G_USEC_PER_SEC) {
-            logError(cfg_.name + ": 10 giây không nhận được hình (mất mạng hoặc ổ ghi bị treo)");
+            logError(cfg_.name + ": 10 giây không nhận được hình");
             setState(CameraState::Offline);
             ok = false;          // thoát vòng lặp, run() sẽ kết nối lại
         }
     }
 
     // Đã có hình thì báo hết dữ liệu (EOS) và chờ MKV ghi xong phần cuối, tối đa 5 giây
-    if (stats.lastData > startTime) {
+    if (!ended && stats.lastData > startTime) {
         GstPad* in = gst_element_get_static_pad(tee, "sink");    // qua tee để cả hai nhánh cùng kết thúc
         gst_pad_send_event(in, gst_event_new_eos());
         gst_object_unref(in);
@@ -223,7 +263,18 @@ void CameraSession::runOnce(bool record) {
         else if (record)
             logError(cfg_.name + ": file ghi cuối có thể chưa đóng xong");
     }
-    
+    return switching;
+}
+
+void CameraSession::waitToRetry(std::chrono::milliseconds delay, bool wanted) {
+    retryNow_ = false;
+    logInfo(cfg_.name + ": kết nối lại sau " + std::to_string(delay.count()) + " ms");
+    const auto until = std::chrono::steady_clock::now() + delay;
+    while (!stop_ && !retryNow_ && std::chrono::steady_clock::now() < until) {
+        // Sai mật khẩu thì bấm dừng ghi cũng không được đăng nhập lại sớm hơn
+        if (state_ != CameraState::AuthFailed && recording_ != wanted) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
 }
 
 void CameraSession::run() {
@@ -232,29 +283,33 @@ void CameraSession::run() {
             // Đặt writing_ trước rồi mới đọc recording_: ai vừa cho dừng ghi mà thấy writing_ là false
             // thì chắc chắn không còn file nào được mở nữa
             writing_ = true;
-            const bool record = recording_;
+            const bool wanted = recording_;
+            const bool record = wanted && g_get_monotonic_time() >= storageRetryAt_;
             writing_ = record;
+            bool again = false;                    // không phải lỗi của camera, nên kết nối lại ngay
             try {
-                runOnce(record);
-            } catch (const StorageError& e) {       // ổ ghi có thể dùng lại được, nên thử lại như mất kết nối
-                logError(cfg_.name + ": " + e.what());
-                setState(CameraState::Offline);
+                again = runOnce(record);
+            } catch (const StorageError& e) {
+                logError(cfg_.name + ": " + e.what() + ". Tạm thời chỉ xem trực tiếp, sẽ tự thử ghi lại");
+                if (state_ != CameraState::Offline) setState(CameraState::Offline);
+                storageRetryAt_ = g_get_monotonic_time() + kStorageRetry;
+                again = true;
             }
             writing_ = false;
+            stalled_ = false;
             if (stop_) break;
-            // Thử lại với mật khẩu sai có thể làm camera khóa tài khoản
-            if (state_ == CameraState::AuthFailed) return;
-
-            if (recording_ != record) {            // không phải lỗi, nên kết nối lại ngay
-                logInfo(cfg_.name + (record ? ": dừng ghi, vẫn xem trực tiếp được" : ": ghi hình trở lại"));
+            if (again) {
+                if (record != recording_)
+                    logInfo(cfg_.name + (record ? ": dừng ghi, vẫn xem trực tiếp được" : ": ghi hình trở lại"));
                 continue;
             }
 
-            const auto delay = reconnectDelay(++failures_);
-            logInfo(cfg_.name + ": kết nối lại sau " + std::to_string(delay.count()) + " ms");
-            const auto until = std::chrono::steady_clock::now() + delay;
-            while (!stop_ && recording_ == record && std::chrono::steady_clock::now() < until)
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (state_ == CameraState::AuthFailed) {
+                // Thử dồn dập với mật khẩu sai có thể làm camera khóa tài khoản
+                waitToRetry(authRetryDelay(wasOnline_, ++authFailures_), wanted);
+                continue;
+            }
+            waitToRetry(reconnectDelay(++failures_), wanted);
         }
     } catch (const std::exception& e) {
         // Lỗi cài đặt hoặc cấu hình, thử lại cũng vô ích. Không để lọt ra ngoài làm chết cả chương trình.
@@ -263,4 +318,3 @@ void CameraSession::run() {
     writing_ = false;
     setState(CameraState::Offline);
 }
-
