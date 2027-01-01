@@ -44,6 +44,23 @@ DiskSpace readDisk(const std::string& folder) {
     return {disk.f_blocks * block, disk.f_bavail * block};
 }
 
+RecordingUsage readUsage(const std::string& folder) {
+    RecordingUsage usage = {0, 0, 0};
+    for (const VideoFile& f : listVideos(folder)) {
+        usage.bytes += f.size;
+        if (usage.oldest == 0 || f.modified < usage.oldest) usage.oldest = f.modified;
+        usage.newest = std::max(usage.newest, f.modified);
+    }
+    return usage;
+}
+
+double estimateDays(const RecordingUsage& usage, DiskSpace disk) {
+    // TODO(human): ước tính ổ chứa được bao nhiêu ngày. Trả về 0 thì web không hiện phần ước tính
+    (void)usage;
+    (void)disk;
+    return 0;
+}
+
 // Nhân Linux biết giờ đã được đồng bộ qua mạng hay chưa
 static bool clockSynced() {
     struct timex info = {};                  // chỉ đọc, không chỉnh gì

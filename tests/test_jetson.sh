@@ -155,6 +155,10 @@ mapfile -t cams < <(online_cameras)
 expect "bật camera không tồn tại" 404 "$(call -d "" "$API/api/cameras/khong_co/start")"
 expect "xóa camera không tồn tại" 404 "$(call -X DELETE "$API/api/cameras/khong_co")"
 expect "dừng ghi camera không tồn tại" 404 "$(call -d "" "$API/api/cameras/khong_co/recording/stop")"
+expect "xem dung lượng bản ghi" 200 "$(call "$API/api/storage")"
+keep="$(grep -o '"keep_days":[0-9]*' "$TMP/body" | cut -d: -f2)"
+expect "đổi số ngày lưu sai" 400 "$(call -d "keep_days=0" "$API/api/storage")"
+expect "đặt lại đúng số ngày đang dùng" 200 "$(call -d "keep_days=$keep" "$API/api/storage")"
 expect "thêm camera sai tên" 400 "$(call --data-urlencode "name=../x" -d "url=rtsp://127.0.0.1:1/x" "$API/api/cameras")"
 expect "thêm camera thiếu url" 400 "$(call -d "name=thieu_url" "$API/api/cameras")"
 

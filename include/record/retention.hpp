@@ -42,6 +42,22 @@ DiskSpace readDisk(const std::string& folder);
 std::vector<VideoFile> selectOldVideos(std::vector<VideoFile> files, std::time_t now, int maxDays,
                                        DiskSpace disk, bool clockOk);
 
+/// Tổng hợp mọi bản ghi đang có
+struct RecordingUsage {
+    double bytes;            ///< Tổng dung lượng
+    std::time_t oldest;      ///< Lần cuối file cũ nhất được ghi, 0 nếu chưa có bản ghi
+    std::time_t newest;      ///< Lần cuối file mới nhất được ghi, 0 nếu chưa có bản ghi
+};
+
+/// Cộng mọi bản ghi trong thư mục ghi hình, gồm cả của camera đã xóa
+RecordingUsage readUsage(const std::string& folder);
+
+/**
+ * @brief Ước tính ổ chứa được bao nhiêu ngày bản ghi, theo tốc độ ghi từ trước tới nay.
+ * @return 0 nếu chưa đủ dữ liệu để ước tính
+ */
+double estimateDays(const RecordingUsage& usage, DiskSpace disk);
+
 /// Xóa file cũ. Giữ nguyên một đối tượng suốt lúc chạy, vì nó theo dõi việc máy bị chỉnh giờ
 class Retention {
 public:

@@ -42,7 +42,7 @@ Danh sách dưới đây dựa trên mã nguồn. "Đã có" nghĩa là đã vi�
 ### Ghi hình
 - Ghi MKV, 5 phút một file, lưu tại `recordings/<tên camera>/<ngày>_<giờ>.mkv`.
 - Khi dừng, chờ tối đa 5 giây để đóng file cuối.
-- Mỗi phút kiểm tra một lần: xóa file quá 7 ngày, và xóa dần file cũ nhất khi ổ đầy quá 90%. Luôn chừa lại lượng bản ghi bằng 10% ổ, để dữ liệu khác làm đầy ổ thì bản ghi không bị xóa sạch.
+- Mỗi phút kiểm tra một lần: xóa file quá số ngày lưu (mặc định 7, đổi được trên web), và xóa dần file cũ nhất khi ổ đầy quá 90%. Luôn chừa lại lượng bản ghi bằng 10% ổ, để dữ liệu khác làm đầy ổ thì bản ghi không bị xóa sạch.
 - Giờ của máy chưa đồng bộ thì không xóa theo ngày. Khi giờ được chỉnh lại, các file ghi lúc sai giờ không bị coi là file cũ.
 - Không ghi đè file đã có. Ổ ghi lỗi hoặc còn dưới 200 MB thì tạm ngừng ghi và thử lại, giãn dần tới 30 giây một lần.
 - Ổ đứng dưới khoảng 10 giây thì không mất hình. Ổ treo lâu thì lệnh tắt camera trả lời sau 20 giây, và chương trình vẫn thoát được sau khoảng 26 giây.
@@ -98,7 +98,7 @@ Danh sách dưới đây dựa trên mã nguồn. "Đã có" nghĩa là đã vi�
 - Ổ ghi đầy hẳn hoặc không ghi được thì camera đó cũng không xem trực tiếp được, tới khi ổ dùng lại được.
 - Tình huống ổ treo, ổ đầy mới thử bằng giả lập trên PC, chưa thử với ổ thật trên Jetson.
 - Chi tiết các lỗi đã sửa: xem [BAO_CAO_REVIEW.md](BAO_CAO_REVIEW.md).
-- Số ngày lưu, ngưỡng ổ đầy, độ dài file và các cổng đang đặt cứng trong mã nguồn.
+- Ngưỡng ổ đầy, độ dài file và các cổng đang đặt cứng trong mã nguồn.
 
 ## So với lộ trình
 

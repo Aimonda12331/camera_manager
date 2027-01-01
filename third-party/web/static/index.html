@@ -54,6 +54,10 @@
       <label>Đến <input name="to" type="datetime-local" required></label>
       <button class="primary">Tìm</button>
     </form>
+    <div id="storage" class="storage muted" hidden>
+      <span id="storageInfo"></span>
+      <button id="changeKeep" type="button">Đổi số ngày lưu</button>
+    </div>
     <p id="found" class="muted"></p>
     <table>
       <thead><tr><th>Camera</th><th>Bắt đầu</th><th>Kết thúc</th><th>Dung lượng</th><th></th></tr></thead>
@@ -129,10 +133,26 @@
   </form>
 </dialog>
 
+<dialog id="keepDialog" aria-labelledby="keepTitle">
+  <form id="keepForm" autocomplete="off">
+    <h2 id="keepTitle">Số ngày lưu bản ghi</h2>
+    <label>Giữ bản ghi trong (ngày)
+      <input name="keep_days" type="number" min="1" max="365" step="1" required>
+      <small>Từ 1 tới 365, áp dụng cho mọi camera. Khi ổ đầy quá 90%, file cũ nhất vẫn bị xóa sớm hơn.</small>
+    </label>
+    <p id="keepError" class="error" role="alert"></p>
+    <div class="actions">
+      <button id="keepCancel" type="button">Hủy</button>
+      <button class="primary">Lưu</button>
+    </div>
+  </form>
+</dialog>
+
 <script src="app.js"></script>
 <script src="edit.js"></script>
 <script src="grid.js"></script>
 <script src="live.js"></script>
 <script src="recordings.js"></script>
+<script src="storage.js"></script>
 </body>
 </html>

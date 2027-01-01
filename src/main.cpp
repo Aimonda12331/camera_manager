@@ -21,6 +21,7 @@
 #include "core/config_loader.hpp"
 #include "core/log_file.hpp"
 #include "core/logger.hpp"
+#include "record/keep_days.hpp"
 #include "record/retention.hpp"
 #include "api/http_server.hpp"
 #include "stream/rtsp_restreamer.hpp"
@@ -90,7 +91,8 @@ int main(int argc, char** argv) {
         manager.start();
         startServer("xem trực tiếp", [&live] { live.start(8554); });
 
-        HttpServer api(manager, auth, "recordings");
+        KeepDays keepDays("config/keep_days.txt");
+        HttpServer api(manager, auth, keepDays, "recordings");
         startServer("API", [&api] { api.start(8080); });
 
         Retention retention;
@@ -98,7 +100,7 @@ int main(int argc, char** argv) {
         auto nextStatus = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (!g_stop) {
             if (std::chrono::steady_clock::now() >= nextCleanup) {
-                retention.cleanup("recordings", 7);       // giữ tối đa 7 ngày
+                retention.cleanup("recordings", keepDays.get());
                 rotateLogFile(10 * 1024 * 1024);          // giữ tối đa khoảng 20 MB log
                 nextCleanup = std::chrono::steady_clock::now() + std::chrono::minutes(1);
             }

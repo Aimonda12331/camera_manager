@@ -3,6 +3,7 @@ build
 config/camera_IP.yaml*
 recordings 
 config/users.txt
+config/keep_days.txt*
 logs
 camera_manager.lock
 third-party/web/substreams.json

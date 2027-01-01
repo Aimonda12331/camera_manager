@@ -150,7 +150,7 @@ USB    v4l2src → jpegdec → videoconvert       │        └─► queue →
 
 Hình từ camera RTSP được ghi nguyên luồng nén, không giải mã, nên tốn ít CPU. Hình USB được nén H.264 bằng phần cứng Jetson.
 
-File nằm ở `recordings/<tên camera>/<ngày>_<giờ>.mkv`, 5 phút một file. File bị xóa khi quá 7 ngày, hoặc xóa dần từ cũ nhất khi ổ đầy quá 90%. Luôn chừa lại lượng bản ghi bằng 10% ổ.
+File nằm ở `recordings/<tên camera>/<ngày>_<giờ>.mkv`, 5 phút một file. File bị xóa khi quá 7 ngày (đổi được trên web, thẻ Bản ghi), hoặc xóa dần từ cũ nhất khi ổ đầy quá 90%. Luôn chừa lại lượng bản ghi bằng 10% ổ.
 
 ### Kết nối lại
 

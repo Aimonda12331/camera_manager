@@ -13,7 +13,9 @@
 #include "api/camera_form.hpp"
 #include "app/camera_manager.hpp"
 #include "core/logger.hpp"
+#include "record/keep_days.hpp"
 #include "record/recordings.hpp"
+#include "record/retention.hpp"
 
 // Bọc chữ trong dấu nháy theo chuẩn JSON
 static std::string quote(const std::string& text) {
@@ -90,7 +92,7 @@ static std::string tokenOf(const httplib::Request& req) {
     return "";
 }
 
-HttpServer::HttpServer(CameraManager& manager, Auth& auth, const std::string& recordings)
+HttpServer::HttpServer(CameraManager& manager, Auth& auth, KeepDays& keepDays, const std::string& recordings)
     : server_(new httplib::Server) {
     // Chạy trước mọi đường dẫn: chưa đăng nhập thì chỉ gọi được /api/login
     server_->set_pre_routing_handler([&auth](const httplib::Request& req, httplib::Response& res) {
@@ -204,6 +206,34 @@ HttpServer::HttpServer(CameraManager& manager, Auth& auth, const std::string& re
         if (!hasCamera(manager, camera) || !isRecordingName(file))
             return reply(res, 404, "{\"error\":\"không có file này\"}");
         sendFile(res, recordings + "/" + camera + "/" + file);
+    });
+
+    // 7. Dung lượng bản ghi và số ngày lưu
+    server_->Get("/api/storage", [&keepDays, recordings](const httplib::Request&, httplib::Response& res) {
+        const RecordingUsage usage = readUsage(recordings);
+        const DiskSpace disk = readDisk(recordings);
+        char json[200];
+        std::snprintf(json, sizeof(json),
+                      "{\"keep_days\":%d,\"used\":%.0f,\"free\":%.0f,\"total\":%.0f,\"estimated_days\":%.1f}",
+                      keepDays.get(), usage.bytes, disk.free, disk.total, estimateDays(usage, disk));
+        reply(res, 200, json);
+    });
+
+    // 8. Đổi số ngày lưu. Retention áp dụng ở lần dọn kế tiếp, trong vòng một phút
+    server_->Post("/api/storage", [this, &keepDays](const httplib::Request& req, httplib::Response& res) {
+        try {
+            const int days = KeepDays::parse(req.get_param_value("keep_days"));
+            std::lock_guard<std::mutex> lock(keepDaysMutex_);
+            logInfo("API: giữ bản ghi " + std::to_string(days) + " ngày, trước đó là " +
+                    std::to_string(keepDays.get()));
+            keepDays.set(days);
+            reply(res, 200, "{\"ok\":true}");
+        } catch (const std::invalid_argument& e) {
+            replyError(res, 400, e);
+        } catch (const std::exception& e) {
+            logError(e.what());
+            replyError(res, 500, e);
+        }
     });
 }
 

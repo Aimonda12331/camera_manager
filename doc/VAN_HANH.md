@@ -64,10 +64,12 @@ Thêm camera H.265 xong thì chạy lại `./camera.sh substream` để web xem 
 
 | Thẻ | Làm được gì |
 |---|---|
-| Trực tiếp | Xem mọi camera đang chạy, phóng toàn màn hình, tắt, bật, thêm, xóa camera |
+| Trực tiếp | Xem mọi camera đang chạy, phóng toàn màn hình, dừng ghi, ghi lại, tắt, bật, thêm, xóa camera |
 | Bản ghi | Tìm file theo camera và thời gian, tải về. Mở bằng VLC |
 
 - **Lưới:** bấm nút "Lưới" ở thanh trên cùng rồi chọn 1, 2, 4, 6, 9, 16 ô hoặc tất cả. Có nhiều camera hơn số ô thì hiện thêm nút Trước, Sau. Bấm đúp vào hình để phóng to một camera, bấm đúp lần nữa để quay lại. Camera không hiện vẫn ghi hình, chỉ ngừng truyền tới trình duyệt.
+- **Số ngày lưu:** thẻ Bản ghi, nút "Đổi số ngày lưu", từ 1 tới 365 ngày cho mọi camera. Giảm số ngày thì bản ghi cũ hơn bị xóa trong khoảng 1 phút, không lấy lại được. Ổ đầy quá 90% thì file cũ nhất vẫn bị xóa sớm hơn.
+- **Nút "Dừng ghi" chỉ ngừng lưu file**, vẫn xem trực tiếp được. Camera đó hiện chữ "Không ghi", bấm "Ghi lại" để lưu tiếp. Hình đứng vài giây sau mỗi lần bấm. Khi chương trình chạy lại, mọi camera đều ghi.
 - **Nút "Tắt" làm camera đó ngừng ghi hình.** Camera bị tắt nằm ở cuối trang, bấm "Bật" để chạy lại. Khi chương trình chạy lại, camera theo mục `enabled` trong file cấu hình.
 - Đăng nhập dùng được 12 giờ. camera_manager chạy lại thì phải đăng nhập lại.
 - Hình được giải mã trên máy mở web, Jetson chỉ chuyển tiếp.

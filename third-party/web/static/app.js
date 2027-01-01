@@ -32,7 +32,7 @@ function showLogin() {
   timer = null;
   cameras = [];
   closeAllPlayers();
-  $('addDialog').close();
+  for (const dialog of document.querySelectorAll('dialog')) dialog.close();
   $('app').hidden = true;
   $('login').hidden = false;
 }
@@ -99,7 +99,7 @@ async function command(camera, action) {
   } catch (e) {
     alert(`${camera}: ${e.message}`);
   }
-  if ($('login').hidden) refresh();
+  if ($('login').hidden) await refresh();
 }
 
 // ---------- Sáng / tối ----------

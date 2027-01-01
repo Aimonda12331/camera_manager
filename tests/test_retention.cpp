@@ -1,5 +1,9 @@
+#include <cstdio>
+#include <fstream>
 #include <iostream>
+#include <stdexcept>
 
+#include "record/keep_days.hpp"
 #include "record/retention.hpp"
 
 static int g_failed = 0;
@@ -17,7 +21,38 @@ static std::vector<VideoFile> hourly(int n) {
     return files;
 }
 
+static bool rejected(const std::string& text) {
+    try { KeepDays::parse(text); } catch (const std::invalid_argument&) { return true; }
+    return false;
+}
+
+static void testKeepDays() {
+    const std::string path = "test_keep_days.txt";
+    std::remove(path.c_str());
+    KeepDays days(path);
+    CHECK(days.get() == KeepDays::kDefault);        // chưa có file
+    days.set(30);
+    CHECK(days.get() == 30);
+    CHECK(KeepDays(path).get() == 30);              // chạy lại chương trình vẫn nhớ
+
+    std::ofstream(path) << "abc";
+    CHECK(KeepDays(path).get() == KeepDays::kMax);  // file hỏng thì giữ lâu nhất, không xóa nhầm
+    std::ofstream(path, std::ios::trunc).close();
+    CHECK(KeepDays(path).get() == KeepDays::kMax);
+    std::remove(path.c_str());
+
+    CHECK(KeepDays::parse("1") == 1 && KeepDays::parse("365") == 365);
+    for (const char* bad : {"", "0", "366", "-1", "7.5", " 7", "7 ", "7abc", "99999999999"}) CHECK(rejected(bad));
+
+    bool failed = false;
+    KeepDays nowhere("khong_co_thu_muc/keep_days.txt");
+    try { nowhere.set(3); } catch (const std::runtime_error&) { failed = true; }
+    CHECK(failed && nowhere.get() == KeepDays::kDefault);       // không lưu được thì giữ số cũ
+}
+
 int main() {
+    testKeepDays();
+
     // Ổ còn trống: chỉ xóa file quá 7 ngày
     std::vector<VideoFile> files = hourly(3);
     files.push_back({"cu", kNow - 8 * kDay, 1});

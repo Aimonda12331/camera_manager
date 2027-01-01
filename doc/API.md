@@ -21,6 +21,8 @@ Dữ liệu trả về là JSON, mã hóa UTF-8, trừ API tải bản ghi. Ph�
 | POST | `/api/cameras/{name}/recording/start` | Ghi hình trở lại |
 | GET | `/api/recordings` | Tìm file đã ghi |
 | GET | `/api/recordings/{name}/{file}` | Tải hoặc xem một file |
+| GET | `/api/storage` | Xem dung lượng bản ghi và số ngày lưu |
+| POST | `/api/storage` | Đổi số ngày lưu |
 
 `{name}` là tên camera trong `config/camera_IP.yaml`, ví dụ `cam_1`.
 
@@ -139,7 +141,7 @@ curl -H "Authorization: Bearer $TOKEN" -X DELETE http://<IP>:8080/api/cameras/ca
 | `409` | `{"error":"camera đang tắt dở, thử lại sau"}` | Sau khoảng 20 giây vẫn chưa tắt xong. Camera **chưa** bị xóa, nhưng đang tắt |
 | `500` | `{"error":"..."}` | Không ghi được file cấu hình. Camera chưa bị xóa và được chạy lại |
 
-**Bản ghi cũ được giữ lại** trong `recordings/<tên camera>/` và tự bị xóa khi quá 7 ngày hoặc khi ổ đầy, như các camera khác. API tìm và tải bản ghi không thấy chúng nữa, trừ khi thêm lại camera cùng tên.
+**Bản ghi cũ được giữ lại** trong `recordings/<tên camera>/` và tự bị xóa khi quá số ngày lưu hoặc khi ổ đầy, như các camera khác. API tìm và tải bản ghi không thấy chúng nữa, trừ khi thêm lại camera cùng tên.
 
 ## POST /api/cameras/{name}/start
 
@@ -202,6 +204,37 @@ curl -H "Authorization: Bearer $TOKEN" -d "" http://<IP>:8080/api/cameras/cam_1/
 ```
 
 Trả về `200` ngay, `404` nếu không có camera tên này. File mới xuất hiện sau khi camera kết nối lại, thường trong vài giây.
+
+## GET /api/storage
+
+Dung lượng bản ghi và số ngày lưu. Các dung lượng tính bằng byte.
+
+```json
+{"keep_days": 7, "used": 120000000000, "free": 40000000000, "total": 250000000000, "estimated_days": 0.0}
+```
+
+| Mục | Ý nghĩa |
+|---|---|
+| `keep_days` | Số ngày giữ bản ghi |
+| `used` | Tổng dung lượng bản ghi, gồm cả của camera đã xóa |
+| `free`, `total` | Phần còn trống và tổng dung lượng của ổ ghi |
+| `estimated_days` | Ước tính ổ chứa được bao nhiêu ngày, `0` là chưa ước tính được |
+
+## POST /api/storage
+
+Đổi số ngày lưu, áp dụng cho mọi camera. Giá trị được lưu vào `config/keep_days.txt`, chạy lại chương trình vẫn còn.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -d "keep_days=14" http://<IP>:8080/api/storage
+```
+
+| Mã | Khi nào |
+|---|---|
+| `200` | Đã lưu |
+| `400` | Không phải số nguyên từ 1 tới 365 |
+| `500` | Không ghi được file, số ngày giữ nguyên |
+
+**Giảm số ngày thì các bản ghi cũ hơn bị xóa trong khoảng 1 phút và không lấy lại được.** Khi ổ đầy quá 90%, file cũ nhất vẫn bị xóa trước hạn.
 
 ## GET /api/recordings
 

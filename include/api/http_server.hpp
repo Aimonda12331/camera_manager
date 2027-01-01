@@ -5,11 +5,13 @@
 #pragma once
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 
 class Auth;
 class CameraManager;
+class KeepDays;
 namespace httplib { class Server; }
 
 /**
@@ -28,6 +30,8 @@ namespace httplib { class Server; }
  * | `POST /api/cameras/TEN/recording/stop` | dừng ghi, vẫn xem trực tiếp được |
  * | `GET /api/recordings` | tìm file đã ghi, lọc bằng camera, from, to |
  * | `GET /api/recordings/TEN/FILE` | tải hoặc xem một file |
+ * | `GET /api/storage` | dung lượng bản ghi và số ngày lưu |
+ * | `POST /api/storage` | đổi số ngày lưu |
  *
  * Mọi đường dẫn trừ `/api/login` đều cần token. Chi tiết: doc/API.md.
  *
@@ -38,9 +42,10 @@ public:
     /**
      * @param manager nơi nhận lệnh, phải sống lâu hơn HttpServer
      * @param auth nơi kiểm tra đăng nhập, phải sống lâu hơn HttpServer
+     * @param keepDays số ngày lưu bản ghi, phải sống lâu hơn HttpServer
      * @param recordings thư mục ghi hình, bên trong chia theo tên camera
      */
-    HttpServer(CameraManager& manager, Auth& auth, const std::string& recordings);
+    HttpServer(CameraManager& manager, Auth& auth, KeepDays& keepDays, const std::string& recordings);
 
     /// Gọi stop()
     ~HttpServer();
@@ -56,6 +61,7 @@ public:
     void stop();
 
 private:
+    std::mutex keepDaysMutex_;      ///< Mỗi lúc chỉ một yêu cầu đổi số ngày lưu
     std::unique_ptr<httplib::Server> server_;
     std::thread thread_;
 };
