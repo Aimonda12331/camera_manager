@@ -11,6 +11,7 @@
 
 class Auth;
 class CameraManager;
+class DiskFinder;
 class KeepDays;
 namespace httplib { class Server; }
 
@@ -32,6 +33,8 @@ namespace httplib { class Server; }
  * | `GET /api/recordings/TEN/FILE` | tải hoặc xem một file |
  * | `GET /api/storage` | dung lượng bản ghi và số ngày lưu |
  * | `POST /api/storage` | đổi số ngày lưu |
+ * | `GET /api/disks` | các ổ rời đang cắm |
+ * | `POST /api/disks/add`, `/api/disks/remove` | dùng hoặc thôi dùng một ổ để ghi |
  *
  * Mọi đường dẫn trừ `/api/login` đều cần token. Chi tiết: doc/API.md.
  *
@@ -43,9 +46,9 @@ public:
      * @param manager nơi nhận lệnh, phải sống lâu hơn HttpServer
      * @param auth nơi kiểm tra đăng nhập, phải sống lâu hơn HttpServer
      * @param keepDays số ngày lưu bản ghi, phải sống lâu hơn HttpServer
-     * @param recordings thư mục ghi hình, bên trong chia theo tên camera
+     * @param disks nơi có các bản ghi, phải sống lâu hơn HttpServer
      */
-    HttpServer(CameraManager& manager, Auth& auth, KeepDays& keepDays, const std::string& recordings);
+    HttpServer(CameraManager& manager, Auth& auth, KeepDays& keepDays, const DiskFinder& disks);
 
     /// Gọi stop()
     ~HttpServer();

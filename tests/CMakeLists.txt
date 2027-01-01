@@ -15,6 +15,10 @@ add_executable(test_retention test_retention.cpp)
 target_link_libraries(test_retention PRIVATE record)
 add_test(NAME retention COMMAND test_retention)
 
+add_executable(test_disk_finder test_disk_finder.cpp)
+target_link_libraries(test_disk_finder PRIVATE record)
+add_test(NAME disk_finder COMMAND test_disk_finder)
+
 add_executable(test_manager test_manager.cpp)
 target_link_libraries(test_manager PRIVATE app)
 add_test(NAME manager COMMAND test_manager)

@@ -1,5 +1,6 @@
 // Chạy: ./camera_manager [file cấu hình]     mặc định: config/camera_IP.yaml
 //       ./camera_manager --add-user TEN    thêm tài khoản API, hoặc đổi mật khẩu
+//       ./camera_manager --add-disk /mnt/hdd1    ghi hình vào ổ rời này
 
 #include <atomic>
 #include <chrono>
@@ -8,6 +9,8 @@
 #include <exception>
 #include <functional>
 #include <iostream>
+#include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -22,6 +25,7 @@
 #include "core/config_loader.hpp"
 #include "core/log_file.hpp"
 #include "core/logger.hpp"
+#include "record/disk_finder.hpp"
 #include "record/keep_days.hpp"
 #include "record/retention.hpp"
 #include "api/http_server.hpp"
@@ -41,6 +45,18 @@ static int addUser(const std::string& user) {
         if (password != getpass("Nhập lại: ")) throw std::runtime_error("hai lần nhập không giống nhau");
         Auth::saveUser(kUsersFile, user, password);
         logInfo("đã lưu tài khoản " + user);
+        return 0;
+    } catch (const std::exception& e) {
+        logError(e.what());
+        return 1;
+    }
+}
+
+// ./camera_manager --add-disk NOI_GAN: chạy được cả khi camera đang ghi, từ file kế tiếp sẽ dùng ổ mới
+static int addDisk(const DiskFinder& disks, const std::string& path) {
+    try {
+        disks.addDisk(path);
+        logInfo("đã thêm ổ " + path + ", sẽ được dùng trong vòng vài phút");
         return 0;
     } catch (const std::exception& e) {
         logError(e.what());
@@ -76,6 +92,8 @@ static void exitIfStuck() {
 
 int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--add-user") return addUser(argv[2]);
+    const DiskFinder disks("recordings");
+    if (argc == 3 && std::string(argv[1]) == "--add-disk") return addDisk(disks, argv[2]);
 
     gst_init(&argc, &argv);
     std::signal(SIGINT, onSignal);     // Ctrl+C
@@ -90,23 +108,27 @@ int main(int argc, char** argv) {
 
         RtspRestreamer live([&auth](const std::string& token) { return auth.check(token); });
         const std::string config = argc > 1 ? argv[1] : "config/camera_IP.yaml";
-        CameraManager manager(loadCameras(config), live, config);
+        CameraManager manager(loadCameras(config), live, config, [&disks] { return disks.pick(); });
         manager.start();
         startServer("xem trực tiếp", [&live] { live.start(8554); });
 
         KeepDays keepDays("config/keep_days.txt");
-        HttpServer api(manager, auth, keepDays, "recordings");
+        HttpServer api(manager, auth, keepDays, disks);
         // Mặc định mở cho cả mạng. Chỉ dùng qua web thì đặt CAM_API_BIND=127.0.0.1 để máy khác không gọi thẳng được
         const char* bind = std::getenv("CAM_API_BIND");
         const std::string address = bind && *bind ? bind : "0.0.0.0";
         startServer("API", [&] { api.start(8080, address); });
 
-        Retention retention;
+        std::map<std::string, Retention> retentions;       // mỗi ổ một bộ, vì nó nhớ tình trạng của ổ
+        std::set<std::string> reported;                    // ổ lạ đã báo trong log
         auto nextCleanup = std::chrono::steady_clock::now();
         auto nextStatus = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (!g_stop) {
             if (std::chrono::steady_clock::now() >= nextCleanup) {
-                retention.cleanup("recordings", keepDays.get());
+                for (const auto& folder : disks.folders()) retentions[folder].cleanup(folder, keepDays.get());
+                for (const auto& disk : disks.disks())
+                    if (!disk.used && reported.insert(disk.path).second)
+                        logInfo("thấy ổ " + disk.path + " chưa được dùng, thêm ở thẻ Bản ghi trên web");
                 rotateLogFile(10 * 1024 * 1024);          // giữ tối đa khoảng 20 MB log
                 nextCleanup = std::chrono::steady_clock::now() + std::chrono::minutes(1);
             }

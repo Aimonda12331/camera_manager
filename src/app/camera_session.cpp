@@ -165,7 +165,7 @@ bool CameraSession::runOnce(bool record) {
     gst_bin_add(GST_BIN(pipeline), source.bin());
     GstElement* recorder = nullptr;
     if (record) {
-        recorder = Recorder().createBin(folder(), stats.lastWrite);
+        recorder = Recorder().createBin([this] { return folder(); }, stats.lastWrite);
         gst_bin_add(GST_BIN(pipeline), recorder);
     }
     GstElement* live = live_.createBin(cfg_.name);

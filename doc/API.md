@@ -23,6 +23,8 @@ Dữ liệu trả về là JSON, mã hóa UTF-8, trừ API tải bản ghi. Ph�
 | GET | `/api/recordings/{name}/{file}` | Tải hoặc xem một file |
 | GET | `/api/storage` | Xem dung lượng bản ghi và số ngày lưu |
 | POST | `/api/storage` | Đổi số ngày lưu |
+| GET | `/api/disks` | Xem các ổ rời đang cắm |
+| POST | `/api/disks/add`, `/api/disks/remove` | Dùng hoặc thôi dùng một ổ để ghi |
 
 `{name}` là tên camera trong `config/camera_IP.yaml`, ví dụ `cam_1`.
 
@@ -236,6 +238,33 @@ curl -H "Authorization: Bearer $TOKEN" -d "keep_days=14" http://<IP>:8080/api/st
 | `500` | Không ghi được file, số ngày giữ nguyên |
 
 **Giảm số ngày thì các bản ghi cũ hơn bị xóa trong khoảng 1 phút và không lấy lại được.** Khi ổ đầy quá 90%, file cũ nhất vẫn bị xóa trước hạn.
+
+## GET /api/disks
+
+Các ổ rời đang cắm. Dung lượng tính bằng byte.
+
+```json
+[{"path": "/mnt/hdd1", "used": true, "free": 900000000000, "total": 1000000000000}]
+```
+
+`used` là `true` nếu ổ đang được dùng để ghi. Ổ phải được Linux gắn (mount) trước thì mới có trong danh sách.
+
+## POST /api/disks/add, POST /api/disks/remove
+
+Dùng hoặc thôi dùng một ổ để ghi hình, có tác dụng từ file kế tiếp (tối đa 5 phút). Không xóa dữ liệu nào trên ổ.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" --data-urlencode "path=/mnt/hdd1" http://<IP>:8080/api/disks/add
+```
+
+| Mã | Khi nào |
+|---|---|
+| `200` | Đã xong |
+| `400` | Không phải ổ rời đã gắn, không có quyền ghi, hoặc ổ đang không được dùng. Nội dung nói rõ lý do |
+
+- Có nhiều ổ thì mỗi file mới nằm trên ổ còn trống nhiều nhất, tính theo phần trăm. Tìm và tải bản ghi vẫn như cũ, API tự tìm trên mọi ổ.
+- **Không bao giờ ghi vào thẻ nhớ.** Chưa chọn ổ, hết ổ hoặc thôi dùng ổ cuối cùng thì camera ngừng ghi, chỉ xem trực tiếp được.
+- Có ổ trở lại thì camera tự ghi sau tối đa khoảng 1 phút.
 
 ## GET /api/recordings
 

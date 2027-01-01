@@ -7,6 +7,7 @@
 # Không muốn gõ mật khẩu mỗi lần thì đặt biến môi trường CAM_USER và CAM_PASS.
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
+. tests/record_dirs.sh || exit 1
 API="${CAM_API:-http://127.0.0.1:8080}"
 RTSP="${CAM_RTSP:-rtsp://127.0.0.1:8554}"
 FULL=0; BUILD=1
@@ -85,8 +86,16 @@ if grep -Eq '^[^#]*type: *usb' config/camera_IP.yaml 2> /dev/null; then
 fi
 
 used="$(df -P . | awk 'NR == 2 {print $5 + 0}')"
-if [ "$used" -lt 85 ]; then ok "ổ đĩa đã dùng $used%"
-else warn "ổ đĩa đã dùng $used%, quá 90% thì bản ghi cũ bị xóa dần"; fi
+if [ "$used" -lt 85 ]; then ok "ổ của máy đã dùng $used%"; else warn "ổ của máy đã dùng $used%"; fi
+mapfile -t disks < <(record_disks)
+if [ "${#disks[@]}" -eq 0 ]; then
+    bad "chưa chọn ổ rời nào nên camera không ghi hình, chọn ở thẻ Bản ghi trên web hoặc xem doc/VAN_HANH.md"
+fi
+for disk in "${disks[@]}"; do
+    used="$(df -P "$disk" | awk 'NR == 2 {print $5 + 0}')"
+    if [ "${used:-100}" -lt 85 ]; then ok "ổ ghi $disk đã dùng $used%"
+    else warn "ổ ghi $disk đã dùng ${used:-?}%, quá 90% thì bản ghi cũ bị xóa dần"; fi
+done
 if timedatectl 2> /dev/null | grep -q 'synchronized: yes'; then ok "giờ đã đồng bộ"
 else warn "giờ chưa đồng bộ qua mạng, tên file ghi có thể sai giờ"; fi
 
@@ -162,11 +171,14 @@ expect "xem dung lượng bản ghi" 200 "$(call "$API/api/storage")"
 keep="$(grep -o '"keep_days":[0-9]*' "$TMP/body" | cut -d: -f2)"
 expect "đổi số ngày lưu sai" 400 "$(call -d "keep_days=0" "$API/api/storage")"
 expect "đặt lại đúng số ngày đang dùng" 200 "$(call -d "keep_days=$keep" "$API/api/storage")"
+expect "xem các ổ ghi" 200 "$(call "$API/api/disks")"
+expect "chọn ổ ghi không tồn tại" 400 "$(call -d "path=/khong_co" "$API/api/disks/add")"
 expect "thêm camera sai tên" 400 "$(call --data-urlencode "name=../x" -d "url=rtsp://127.0.0.1:1/x" "$API/api/cameras")"
 expect "thêm camera thiếu url" 400 "$(call -d "name=thieu_url" "$API/api/cameras")"
 
 # ------------------------------------------------------------------------------
 section "Bản ghi"
+touch "$TMP/record_start"
 expect "tìm bản ghi" 200 "$(call "$API/api/recordings?from=$(date +%F)")"
 expect "from sai dạng" 400 "$(call "$API/api/recordings?from=hom-qua")"
 expect "camera không tồn tại" 404 "$(call "$API/api/recordings?camera=khong_co")"
@@ -184,13 +196,18 @@ for cam in "${cams[@]}"; do
     done
     if [ "${size:-0}" -le 100000 ]; then bad "$cam: không có file ghi nào đủ 100 KB"; continue; fi
     expect "$cam: tải một đoạn $file" 206 "$(call -r 1000-50999 "$API/api/recordings/$cam/$file")"
-    if cmp -s "$TMP/body" <(tail -c +1001 "recordings/$cam/$file" | head -c 50000); then
+    path="$(record_path "$cam" "$file")"
+    if [ -z "$path" ]; then bad "$cam: không thấy file $file trên ổ nào"; continue; fi
+    if cmp -s "$TMP/body" <(tail -c +1001 "$path" | head -c 50000); then
         ok "$cam: nội dung tải về đúng"
     else bad "$cam: nội dung tải về khác file trên ổ"; fi
-    if timeout 30 gst-launch-1.0 -q filesrc location="recordings/$cam/$file" ! matroskademux \
+    if timeout 30 gst-launch-1.0 -q filesrc location="$path" ! matroskademux \
            ! fakesink num-buffers=30 sync=false > "$TMP/mkv.log" 2>&1; then ok "$cam: file MKV đọc được"
     else bad "$cam: file MKV không đọc được: $(head -n 1 "$TMP/mkv.log")"; fi
 done
+on_card="$(find recordings -name '*.mkv' -newer "$TMP/record_start" 2> /dev/null | head -n 1)"
+if [ -z "$on_card" ]; then ok "không ghi vào ổ của máy"
+else bad "vẫn đang ghi vào ổ của máy: $on_card (đang chạy bản cũ? ./camera.sh restart --cam)"; fi
 
 # ------------------------------------------------------------------------------
 section "Xem trực tiếp"
@@ -219,7 +236,11 @@ if [ "$FULL" = 1 ] && [ "${#cams[@]}" -gt 0 ]; then
     expect "Online lại trong 30 giây" Online "$(state_of "$cam")"
 
     section "Dừng ghi $cam, vẫn xem được"
-    size_of() { stat -c %s "recordings/$1"/*.mkv 2> /dev/null | awk '{s += $1} END {printf "%d", s}'; }
+    size_of() {       # tổng dung lượng bản ghi của camera $1 trên mọi ổ
+        local dir
+        while IFS= read -r dir; do stat -c %s "$dir"/*.mkv 2> /dev/null; done < <(record_dirs "$1") \
+            | awk '{s += $1} END {printf "%d", s}'
+    }
     PAUSED="$cam"
     expect "dừng ghi" 200 "$(call -d "" "$API/api/cameras/$cam/recording/stop")"
     for _ in $(seq 30); do [ "$(state_of "$cam")" = Online ] && break; sleep 1; done
@@ -254,7 +275,7 @@ if [ "$FULL" = 1 ] && [ "${#cams[@]}" -gt 0 ]; then
         cp -p "$TMP/config" "$config"                # trả lại file cũ, còn nguyên các dòng ghi chú
         [ "$had_backup" = 0 ] && rm -f "$config.bak"
     fi
-    rmdir "recordings/$NEW" 2> /dev/null
+    while IFS= read -r dir; do rmdir "$dir" 2> /dev/null; done < <(record_dirs "$NEW")
 
     section "Tắt và bật $cam cùng lúc"
     log=logs/camera_manager.log

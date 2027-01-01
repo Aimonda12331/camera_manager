@@ -19,20 +19,31 @@ static GstElement* addElement(GstElement* bin, const char* type) {
     return e;
 }
 
+using PickFolder = std::function<std::string()>;      // hỏi lại ở mỗi file, vì khi có nhiều ổ thì file sau có thể ở ổ khác
+
 // splitmuxsink gọi hàm này mỗi khi mở file mới. Giờ của máy có thể bị lùi lại sau khi mất điện,
 // nên nếu tên đã có thì tăng thêm từng giây cho tới khi không trùng, để không ghi đè file cũ
-static gchar* makeFileName(GstElement*, guint, gpointer folder) {
+static gchar* makeFileName(GstElement*, guint, gpointer p) {
+    std::string folder;
+    try {
+        folder = (*static_cast<PickFolder*>(p))();
+        Recorder::prepare(folder);
+    } catch (const std::exception& e) {
+        // Không được ném lỗi qua GStreamer. Trả về tên rỗng thì filesink báo lỗi, và CameraSession xử lý như lỗi ổ
+        logError(e.what());
+        return g_strdup("");
+    }
     std::time_t time = std::time(nullptr);
     std::string path;
     do {
-        path = std::string(static_cast<const char*>(folder)) + "/" +
+        path = folder + "/" +
                formatLocalTime(time++, "%Y-%m-%d_%H-%M-%S.mkv");
     } while (g_file_test(path.c_str(), G_FILE_TEST_EXISTS));
     logInfo("ghi vào " + path);
     return g_strdup(path.c_str());
 }
 
-static void freeFolder(gpointer folder, GClosure*) { g_free(folder); }
+static void freePick(gpointer p, GClosure*) { delete static_cast<PickFolder*>(p); }
 
 static GstPadProbeReturn onWrite(GstPad*, GstPadProbeInfo*, gpointer lastWrite) {
     *static_cast<std::atomic<gint64>*>(lastWrite) = g_get_monotonic_time();
@@ -49,8 +60,8 @@ void Recorder::prepare(const std::string& folder) {
         throw StorageError("ổ ghi đã đầy, chỉ còn " + std::to_string(static_cast<int>(disk.free / 1e6)) + " MB");
 }
 
-GstElement* Recorder::createBin(const std::string& folder, std::atomic<gint64>& lastWrite) {
-    prepare(folder);
+GstElement* Recorder::createBin(const std::function<std::string()>& pickFolder, std::atomic<gint64>& lastWrite) {
+    prepare(pickFolder());
 
     GstElement* bin = gst_bin_new(nullptr);
     try {
@@ -69,7 +80,7 @@ GstElement* Recorder::createBin(const std::string& folder, std::atomic<gint64>& 
         // 2. Cấu hình: đóng gói MKV, độ dài mỗi file, cách đặt tên
         g_object_set(split, "muxer", muxer, "max-size-time", kSegmentTime, nullptr);
         g_signal_connect_data(split, "format-location", G_CALLBACK(makeFileName),
-                              g_strdup(folder.c_str()), freeFolder,
+                              new PickFolder(pickFolder), freePick,
                               static_cast<GConnectFlags>(0));
 
         // 3. Nối lại

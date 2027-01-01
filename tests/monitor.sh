@@ -14,6 +14,7 @@ APP="$ROOT/build/camera_manager"
 BASE="$ROOT/logs/monitor"
 INTERVAL="${MONITOR_INTERVAL:-60}"  # giây giữa hai lần đo
 cd "$ROOT" || exit 1
+. tests/record_dirs.sh || exit 1
 
 is_app() {       # PID $1 có phải chương trình chính không
     local exe
@@ -60,7 +61,7 @@ temperature() {  # độ C cao nhất. Bỏ PMIC vì trên Jetson Nano cảm bi�
 # ------------------------------------------------------------------------------
 # Đo một lần, thêm một dòng vào data.csv. Dùng các biến PID, CAMS, PREV_* của run
 sample() {
-    local up id=- ram=0 threads=0 fds=0 cpu=0 ticks start mem disk missing="" cam
+    local up id=- ram=0 threads=0 fds=0 cpu=0 ticks start mem disk missing="" cam path dirs disks
     up="$(cut -d. -f1 /proc/uptime)"
 
     if [ -z "$PID" ] || ! is_app "$PID"; then
@@ -89,12 +90,19 @@ sample() {
 
     # Camera đang ghi thì file mới nhất luôn vừa được sửa
     for cam in $CAMS; do
-        [ -n "$(find "recordings/$cam" -type f -mmin -2 2> /dev/null | head -n 1)" ] || missing="$missing $cam"
+        mapfile -t dirs < <(record_dirs "$cam")
+        [ "${#dirs[@]}" -gt 0 ] && [ -n "$(find "${dirs[@]}" -type f -mmin -2 2> /dev/null | head -n 1)" ] \
+            || missing="$missing $cam"
     done
     mem="$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)"
-    disk="$(df -Pm recordings 2> /dev/null | awk 'NR == 2 {sub(/%/, "", $5); print $5 "," $4}')"
+    # Nhiều ổ thì lấy ổ đầy nhất. Không còn ổ nào thì để trống, report sẽ báo
+    mapfile -t disks < <(record_disks)
+    disk=","
+    [ "${#disks[@]}" -gt 0 ] && disk="$(for path in "${disks[@]}"; do
+        df -Pm "$path" 2> /dev/null | awk 'NR == 2 {sub(/%/, "", $5); print $5 "," $4}'
+    done | sort -t, -k1,1nr | head -n 1)"
 
-    echo "$(date '+%Y-%m-%d %H:%M:%S'),$up,$id,$ram,$threads,$fds,$cpu,${mem:-0},$(temperature),${disk:-0,0},${missing# }" \
+    echo "$(date '+%Y-%m-%d %H:%M:%S'),$up,$id,$ram,$threads,$fds,$cpu,${mem:-0},$(temperature),${disk:-,},${missing# }" \
         >> "$DIR/data.csv"
 }
 
@@ -173,7 +181,8 @@ make_report() {  # $1 = thư mục kết quả
         for (i = 1; i <= k; i++) lost[miss[i]]++
         if (n == 1 || avail[n] < minAvail) minAvail = avail[n]
         if (temp[n] > maxTemp) maxTemp = temp[n]
-        if (disk[n] > maxDisk) maxDisk = disk[n]
+        if ($10 == "") noDisk++
+        if (disk[n] + 0 > maxDisk) maxDisk = disk[n] + 0
     }
     END {
         if (n < 2) { print "Chưa đủ số liệu, chờ thêm vài phút."; exit }
@@ -208,7 +217,8 @@ make_report() {  # $1 = thư mục kết quả
         if (!ncam) print "[CHÚ Ý] không đọc được tên camera trong file cấu hình"
         printf "%s RAM trống của máy thấp nhất %d MB\n", (minAvail < 200 ? "[CHÚ Ý]" : "[ĐẠT]  "), minAvail
         printf "%s nhiệt độ cao nhất %d độ C\n", (maxTemp >= 85 ? "[CHÚ Ý]" : "[ĐẠT]  "), maxTemp
-        printf "%s ổ ghi dùng nhiều nhất %d%%\n", (maxDisk > 92 ? "[CHÚ Ý]" : "[ĐẠT]  "), maxDisk
+        if (noDisk) printf "[LỖI]   không có ổ ghi nào ở %d trên %d lần đo (ổ chưa chọn, bị rút hoặc mất nguồn)\n", noDisk, n
+        if (noDisk < n) printf "%s ổ ghi đầy nhất tới %d%%\n", (maxDisk > 92 ? "[CHÚ Ý]" : "[ĐẠT]  "), maxDisk
 
         print "\nDiễn biến (RAM thấp nhất-cao nhất; CPU 100% = một nhân; 0 = chương trình tắt)"
         print "Bắt đầu lúc          RAM MB     thread  file  CPU%  temp  disk%  free MB"
@@ -256,6 +266,7 @@ case "${1:-}" in
         sleep 3
         if [ -z "$(monitor_pid)" ]; then echo "Không chạy được:"; cat "$dir/monitor.err"; exit 1; fi
         echo "Đang theo dõi trong $hours giờ. Kết quả: $dir"
+        [ -z "$(record_disks)" ] && echo "Chú ý, chưa chọn ổ rời nào nên camera không ghi hình"
         sed -n '1s/.*cams=/Camera: /p' "$dir/data.csv"
         ;;
     run) run "$2" "$3" ;;

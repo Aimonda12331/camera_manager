@@ -5,6 +5,7 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -38,16 +39,20 @@ struct CameraStatus {
     bool writing;     ///< Đang thật sự ghi. recording là true mà Online vẫn không ghi thì ổ ghi có vấn đề
 };
 
+/// Trả về thư mục ghi hình chung cho file tiếp theo, bên trong chia theo tên camera. Xem DiskFinder::pick()
+using PickFolder = std::function<std::string()>;
+
 /// Một camera: có thread và pipeline riêng, nên camera hỏng không ảnh hưởng camera khác.
 class CameraSession {
 public:
     /**
      * @param cfg cấu hình của camera
      * @param live nơi phát hình cho người xem, phải sống lâu hơn CameraSession
+     * @param pickFolder được gọi từ thread của camera, mỗi khi mở file mới
      * @param recording có ghi hình ngay từ đầu không
      */
-    CameraSession(const CameraConfig& cfg, RtspRestreamer& live, bool recording = true)
-        : cfg_(cfg), live_(live), recording_(recording) {}
+    CameraSession(const CameraConfig& cfg, RtspRestreamer& live, const PickFolder& pickFolder, bool recording = true)
+        : cfg_(cfg), live_(live), pickFolder_(pickFolder), recording_(recording) {}
 
     /// Báo dừng rồi chờ thread kết thúc, gồm cả việc đóng file đang ghi
     ~CameraSession();
@@ -88,12 +93,13 @@ private:
     bool runOnce(bool record);
     bool shouldSwitch(bool record);
     void waitToRetry(std::chrono::milliseconds delay, bool wanted);   ///< Thoát sớm nếu recording_ khác wanted
-    std::string folder() const { return "recordings/" + cfg_.name; }
+    std::string folder() const { return pickFolder_() + "/" + cfg_.name; }
     bool handleMessage(GstMessage* msg);   ///< Trả về false khi kết nối đã hỏng
     void setState(CameraState s);
 
     CameraConfig cfg_;
     RtspRestreamer& live_;
+    const PickFolder pickFolder_;
     std::atomic<bool> stop_{false};
     std::atomic<bool> finished_{false};
     std::atomic<bool> recording_;          ///< Người dùng có muốn ghi không

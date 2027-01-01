@@ -14,8 +14,8 @@ static const auto kStopWait = std::chrono::seconds(20);    // đóng file mất 
 static Codec liveCodec(const CameraConfig& cfg) { return cfg.type == SourceType::USB ? Codec::H264 : cfg.codec; }
 
 CameraManager::CameraManager(const std::vector<CameraConfig>& cameras, RtspRestreamer& live,
-                             const std::string& configPath)
-    : configPath_(configPath), configs_(cameras), live_(live) {
+                             const std::string& configPath, const PickFolder& pickFolder)
+    : configPath_(configPath), configs_(cameras), live_(live), pickFolder_(pickFolder) {
     for (const auto& cfg : configs_)         // gồm cả camera đang tắt, vì có thể bật lại sau
         live_.addCamera(cfg.name, liveCodec(cfg));
 }
@@ -53,7 +53,7 @@ bool CameraManager::waitUntilStopped(std::unique_lock<std::mutex>& lock, const s
 
 // Phải đang giữ mutex_
 void CameraManager::startSession(const CameraConfig& cfg) {
-    auto session = std::make_unique<CameraSession>(cfg, live_, notRecording_.count(cfg.name) == 0);
+    auto session = std::make_unique<CameraSession>(cfg, live_, pickFolder_, notRecording_.count(cfg.name) == 0);
     session->start();
     sessions_[cfg.name] = std::move(session);
 }

@@ -3,5 +3,6 @@ add_library(record STATIC
     retention.cpp
     recordings.cpp
     keep_days.cpp
+    disk_finder.cpp
 )
 target_link_libraries(record PUBLIC core PkgConfig::GST)

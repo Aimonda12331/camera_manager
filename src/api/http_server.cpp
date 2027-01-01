@@ -13,6 +13,7 @@
 #include "api/camera_form.hpp"
 #include "app/camera_manager.hpp"
 #include "core/logger.hpp"
+#include "record/disk_finder.hpp"
 #include "record/keep_days.hpp"
 #include "record/recordings.hpp"
 #include "record/retention.hpp"
@@ -92,7 +93,7 @@ static std::string tokenOf(const httplib::Request& req) {
     return "";
 }
 
-HttpServer::HttpServer(CameraManager& manager, Auth& auth, KeepDays& keepDays, const std::string& recordings)
+HttpServer::HttpServer(CameraManager& manager, Auth& auth, KeepDays& keepDays, const DiskFinder& disks)
     : server_(new httplib::Server) {
     // Mọi yêu cầu đều là form ngắn. Mặc định của httplib là 100 MB, người chưa đăng nhập cũng gửi được
     server_->set_payload_max_length(64 * 1024);
@@ -183,7 +184,7 @@ HttpServer::HttpServer(CameraManager& manager, Auth& auth, KeepDays& keepDays, c
 
     // 5. Tìm file đã ghi
     server_->Get("/api/recordings",
-                 [&manager, recordings](const httplib::Request& req, httplib::Response& res) {
+                 [&manager, &disks](const httplib::Request& req, httplib::Response& res) {
         const std::string camera = req.get_param_value("camera");   // không có thì trả về rỗng
         const std::string from = req.get_param_value("from");
         const std::string to = req.get_param_value("to");
@@ -192,34 +193,80 @@ HttpServer::HttpServer(CameraManager& manager, Auth& auth, KeepDays& keepDays, c
         if ((!from.empty() && !isTimeFilter(from)) || (!to.empty() && !isTimeFilter(to)))
             return reply(res, 400, "{\"error\":\"from, to phải có dạng 2027-01-01 hoặc 2027-01-01T12:00:00\"}");
 
+        const std::vector<std::string> folders = disks.folders();
         std::string json;
         for (const auto& s : manager.status()) {
             if (!camera.empty() && s.name != camera) continue;
-            for (const auto& r : listRecordings(recordings, s.name, from, to))
-                json += (json.empty() ? "" : ",") + toJson(r);
+            std::vector<Recording> list;             // một camera có thể nằm trên nhiều ổ
+            for (const auto& folder : folders)
+                for (auto& r : listRecordings(folder, s.name, from, to)) list.push_back(std::move(r));
+            std::sort(list.begin(), list.end(),
+                      [](const Recording& a, const Recording& b) { return a.file < b.file; });
+            for (const auto& r : list) json += (json.empty() ? "" : ",") + toJson(r);
         }
         reply(res, 200, "[" + json + "]");
     });
 
     // 6. Tải một file. Kiểm tra cả hai tên trước khi ghép đường dẫn, để không đọc được file khác
     server_->Get(R"(/api/recordings/([^/]+)/([^/]+))",
-                 [&manager, recordings](const httplib::Request& req, httplib::Response& res) {
+                 [&manager, &disks](const httplib::Request& req, httplib::Response& res) {
         const std::string camera = req.matches[1];
         const std::string file = req.matches[2];
         if (!hasCamera(manager, camera) || !isRecordingName(file))
             return reply(res, 404, "{\"error\":\"không có file này\"}");
-        sendFile(res, recordings + "/" + camera + "/" + file);
+        for (const auto& folder : disks.folders()) {
+            const std::string path = folder + "/" + camera + "/" + file;
+            if (std::ifstream(path)) return sendFile(res, path);
+        }
+        reply(res, 404, "{\"error\":\"không có file này\"}");
     });
 
     // 7. Dung lượng bản ghi và số ngày lưu
-    server_->Get("/api/storage", [&keepDays, recordings](const httplib::Request&, httplib::Response& res) {
-        const RecordingUsage usage = readUsage(recordings);
-        const DiskSpace disk = readDisk(recordings);
+    server_->Get("/api/storage", [&keepDays, &disks](const httplib::Request&, httplib::Response& res) {
+        RecordingUsage usage = {0, 0, 0};
+        for (const auto& folder : disks.folders()) {
+            const RecordingUsage one = readUsage(folder);
+            usage.bytes += one.bytes;
+            if (one.oldest && (!usage.oldest || one.oldest < usage.oldest)) usage.oldest = one.oldest;
+            usage.newest = std::max(usage.newest, one.newest);
+        }
+        DiskSpace disk = {0, 0};             // cộng các ổ đang dùng để ghi
+        for (const auto& folder : disks.recordFolders()) {
+            const DiskSpace one = readDisk(folder);
+            disk.total += one.total;
+            disk.free += one.free;
+        }
         char json[200];
         std::snprintf(json, sizeof(json),
                       "{\"keep_days\":%d,\"used\":%.0f,\"free\":%.0f,\"total\":%.0f,\"estimated_days\":%.1f}",
                       keepDays.get(), usage.bytes, disk.free, disk.total, estimateDays(usage, disk));
         reply(res, 200, json);
+    });
+
+    // Các ổ rời đang cắm
+    server_->Get("/api/disks", [&disks](const httplib::Request&, httplib::Response& res) {
+        std::string list;
+        for (const Disk& d : disks.disks()) {
+            const DiskSpace space = readDisk(d.path);
+            char rest[120];
+            std::snprintf(rest, sizeof(rest), ",\"used\":%s,\"free\":%.0f,\"total\":%.0f}",
+                          d.used ? "true" : "false", space.free, space.total);
+            list += (list.empty() ? "" : ",") + ("{\"path\":" + quote(d.path)) + rest;
+        }
+        reply(res, 200, "[" + list + "]");
+    });
+
+    // Dùng hoặc thôi dùng một ổ, có tác dụng từ file kế tiếp. DiskFinder chỉ nhận ổ rời đã gắn
+    server_->Post(R"(/api/disks/(add|remove))", [&disks](const httplib::Request& req, httplib::Response& res) {
+        const std::string path = req.get_param_value("path");
+        const bool add = (req.matches[1] == "add");
+        logInfo(std::string("API: ") + (add ? "dùng" : "thôi dùng") + " ổ " + oneLine(path));
+        try {
+            add ? disks.addDisk(path) : disks.removeDisk(path);
+            reply(res, 200, "{\"ok\":true}");
+        } catch (const std::exception& e) {
+            replyError(res, 400, e);
+        }
     });
 
     // 8. Đổi số ngày lưu. Retention áp dụng ở lần dọn kế tiếp, trong vòng một phút

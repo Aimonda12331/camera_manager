@@ -41,6 +41,7 @@ Danh sách dưới đây dựa trên mã nguồn. "Đã có" nghĩa là đã vi�
 
 ### Ghi hình
 - Ghi MKV, 5 phút một file, lưu tại `recordings/<tên camera>/<ngày>_<giờ>.mkv`.
+- Chỉ ghi vào ổ rời, dùng được nhiều ổ, chọn trên web hoặc bằng API. Không ghi vào thẻ nhớ. Mỗi file mới nằm trên ổ còn trống nhiều nhất. Mới thử trên PC với ổ giả, chưa thử với ổ thật trên Jetson.
 - Khi dừng, chờ tối đa 5 giây để đóng file cuối.
 - Mỗi phút kiểm tra một lần: xóa file quá số ngày lưu (mặc định 7, đổi được trên web), và xóa dần file cũ nhất khi ổ đầy quá 90%. Luôn chừa lại lượng bản ghi bằng 10% ổ, để dữ liệu khác làm đầy ổ thì bản ghi không bị xóa sạch.
 - Giờ của máy chưa đồng bộ thì không xóa theo ngày. Khi giờ được chỉnh lại, các file ghi lúc sai giờ không bị coi là file cũ.
@@ -74,6 +75,7 @@ Danh sách dưới đây dựa trên mã nguồn. "Đã có" nghĩa là đã vi�
 - Test tự động (`ctest`): phần lõi, xoay file log, tìm bản ghi, đăng nhập, chọn file cũ để xóa, bật/tắt, thêm/xóa camera cùng lúc từ nhiều thread.
 - `tests/test_jetson.sh`: kiểm tra toàn bộ trên Jetson với camera thật. Thêm `--full` để thử cả tắt/bật camera. Lần chạy ngày 01/01/2027 với 2 camera RTSP và 1 camera USB: đạt 59/59.
 - `tests/monitor.sh`: theo dõi chạy dài ngày, mỗi phút đo một lần rồi tự kết luận có rò rỉ hay không. Chưa chạy trên Jetson.
+- `tests/record_dirs.sh`: phần tìm ổ rời dùng chung cho các script trên. Mới thử trên PC với ổ giả, chưa chạy trên Jetson với ổ thật.
 
 ## Đã viết, chưa nối vào chương trình
 

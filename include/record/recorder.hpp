@@ -5,6 +5,7 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <stdexcept>
 #include <string>
 
@@ -32,12 +33,13 @@ public:
      *
      * Ổ chậm quá 10 giây thì bỏ bớt hình cũ, không bắt camera và người xem trực tiếp phải chờ theo.
      *
-     * @param folder thư mục chứa file, chưa có thì tự tạo
+     * @param pickFolder trả về thư mục cho file tiếp theo, chưa có thì tự tạo. Được hỏi lại ở mỗi file mới,
+     *        từ thread của GStreamer. Ném StorageError nếu không có chỗ ghi
      * @param lastWrite được cập nhật (giờ của g_get_monotonic_time) mỗi khi có hình đi vào file.
      *        Phải sống lâu hơn pipeline
      * @return hộp có pad "sink", nhận luồng nén của camera
      * @throw StorageError xem prepare()
      * @throw std::runtime_error thiếu phần tử GStreamer
      */
-    GstElement* createBin(const std::string& folder, std::atomic<gint64>& lastWrite);
+    GstElement* createBin(const std::function<std::string()>& pickFolder, std::atomic<gint64>& lastWrite);
 };

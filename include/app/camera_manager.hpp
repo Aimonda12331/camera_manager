@@ -29,9 +29,11 @@ public:
      * @param cameras mọi camera trong file cấu hình, gồm cả camera đang tắt
      * @param live nơi phát hình cho người xem, phải sống lâu hơn CameraManager
      * @param configPath file YAML sẽ được sửa khi gọi add(), remove(). Để trống thì không lưu
+     * @param pickFolder chọn nơi ghi cho từng file, mặc định luôn là thư mục recordings
      */
     CameraManager(const std::vector<CameraConfig>& cameras, RtspRestreamer& live,
-                  const std::string& configPath = "");
+                  const std::string& configPath = "",
+                  const PickFolder& pickFolder = [] { return std::string("recordings"); });
 
     /// Dừng mọi camera và chờ các lệnh tắt còn dở làm xong
     ~CameraManager();
@@ -105,6 +107,7 @@ private:
     std::mutex editMutex_;                                            ///< Mỗi lúc chỉ một lệnh thêm hoặc xóa. Khóa trước mutex_
     std::vector<CameraConfig> configs_;                               ///< Mọi camera trong YAML
     RtspRestreamer& live_;
+    const PickFolder pickFolder_;
     mutable std::mutex mutex_;                                        ///< Bảo vệ mọi biến dưới và configs_
     std::map<std::string, std::unique_ptr<CameraSession>> sessions_;  ///< Chỉ camera đang chạy
     std::set<std::string> stopping_;                                  ///< Camera đang tắt dở
