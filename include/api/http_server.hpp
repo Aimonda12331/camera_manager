@@ -24,6 +24,8 @@ namespace httplib { class Server; }
  * | `DELETE /api/cameras/TEN` | xóa một camera, giữ lại bản ghi cũ |
  * | `POST /api/cameras/TEN/start` | bật một camera |
  * | `POST /api/cameras/TEN/stop` | tắt một camera, chờ tới khi đóng xong file |
+ * | `POST /api/cameras/TEN/recording/start` | ghi hình trở lại |
+ * | `POST /api/cameras/TEN/recording/stop` | dừng ghi, vẫn xem trực tiếp được |
  * | `GET /api/recordings` | tìm file đã ghi, lọc bằng camera, from, to |
  * | `GET /api/recordings/TEN/FILE` | tải hoặc xem một file |
  *

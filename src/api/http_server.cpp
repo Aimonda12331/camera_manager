@@ -27,7 +27,8 @@ static std::string quote(const std::string& text) {
 
 static std::string toJson(const CameraStatus& s) {
     char numbers[64];
-    std::snprintf(numbers, sizeof(numbers), ",\"fps\":%.1f,\"mbps\":%.2f}", s.fps, s.mbps);
+    std::snprintf(numbers, sizeof(numbers), ",\"fps\":%.1f,\"mbps\":%.2f,\"recording\":%s}", s.fps, s.mbps,
+                  s.recording ? "true" : "false");
     return "{\"name\":" + quote(s.name) + ",\"state\":" + quote(toString(s.state)) + numbers;
 }
 
@@ -130,6 +131,18 @@ HttpServer::HttpServer(CameraManager& manager, Auth& auth, const std::string& re
         const std::string action = req.matches[2];
         logInfo("API: " + action + " " + name);
         reply(res, action == "start" ? manager.start(name) : manager.stop(name));
+    });
+
+    // Dừng ghi hoặc ghi lại, camera vẫn chạy
+    server_->Post(R"(/api/cameras/([^/]+)/recording/(start|stop))",
+                  [&manager](const httplib::Request& req, httplib::Response& res) {
+        const std::string name = req.matches[1];
+        const bool on = (req.matches[2] == "start");
+        logInfo("API: " + std::string(on ? "ghi lại " : "dừng ghi ") + name);
+        const CommandResult result = manager.setRecording(name, on);
+        if (result == CommandResult::Busy)
+            return reply(res, 409, "{\"error\":\"chưa đóng xong file đang ghi, thử lại sau\"}");
+        reply(res, result);
     });
 
     // 3. Thêm camera

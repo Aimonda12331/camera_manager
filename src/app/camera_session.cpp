@@ -95,8 +95,8 @@ static GstPadProbeReturn onData(GstPad*, GstPadProbeInfo* info, gpointer p) {
 }
 
 // Mô tả hình đang nhận, ví dụ "H.265 2560x1440, camera khai báo 15.0 fps". Chưa có hình thì trả về rỗng
-static std::string describeVideo(GstElement* sink) {
-    GstPad* pad = gst_element_get_static_pad(sink, "sink");
+static std::string describeVideo(GstElement* tee) {
+    GstPad* pad = gst_element_get_static_pad(tee, "sink");
     GstCaps* caps = gst_pad_get_current_caps(pad);
     gst_object_unref(pad);
     if (!caps) return "";
@@ -126,7 +126,7 @@ struct ObjectCloser {
     void operator()(gpointer p) const { gst_object_unref(p); }
 };
 
-void CameraSession::runOnce() {
+void CameraSession::runOnce(bool record) {
     setState(CameraState::Connecting);
     CameraSource source(cfg_);
 
@@ -135,12 +135,15 @@ void CameraSession::runOnce() {
     stats.lastData = startTime;
 
     // Phần tử nào tạo xong thì giao ngay cho pipeline giữ, để có lỗi cũng không rò rỉ.
-    // tee chia luồng nén làm hai nhánh: ghi file và xem trực tiếp
+    // tee chia luồng nén làm hai nhánh: ghi file (nếu record) và xem trực tiếp
     const std::unique_ptr<GstElement, PipelineCloser> owner(gst_pipeline_new(nullptr));
     GstElement* pipeline = owner.get();
     gst_bin_add(GST_BIN(pipeline), source.bin());
-    GstElement* sink = Recorder().createBin("recordings/" + cfg_.name);
-    gst_bin_add(GST_BIN(pipeline), sink);
+    GstElement* recorder = nullptr;
+    if (record) {
+        recorder = Recorder().createBin("recordings/" + cfg_.name);
+        gst_bin_add(GST_BIN(pipeline), recorder);
+    }
     GstElement* live = live_.createBin(cfg_.name);
     gst_bin_add(GST_BIN(pipeline), live);
     GstElement* tee = gst_element_factory_make("tee", nullptr);
@@ -154,24 +157,28 @@ void CameraSession::runOnce() {
     gint64 onlineSince = startTime;
     std::string lastVideo;           // mô tả hình đã ghi log
 
-    GstPad* pad = gst_element_get_static_pad(sink, "sink");
+    GstPad* pad = gst_element_get_static_pad(tee, "sink");
     gst_pad_add_probe(pad, static_cast<GstPadProbeType>(
                         GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST),
                     onData, &stats, nullptr);
     gst_object_unref(pad);
 
-    bool ok = gst_element_link(source.bin(), tee) && gst_element_link(tee, sink) && gst_element_link(tee, live);
+    bool ok = gst_element_link(source.bin(), tee) && gst_element_link(tee, live) &&
+              (!record || gst_element_link(tee, recorder));
     if (ok) gst_element_set_state(pipeline, GST_STATE_PLAYING);
     else setState(CameraState::Offline);
 
     const auto wanted = static_cast<GstMessageType>(
         GST_MESSAGE_ASYNC_DONE | GST_MESSAGE_ERROR | GST_MESSAGE_EOS);
-    while (ok && !stop_) {
+    while (ok && !stop_ && recording_ == record) {
         // Chờ từng 200 ms để còn kiểm tra stop_
         if (GstMessage* msg = gst_bus_timed_pop_filtered(bus, 200 * GST_MSECOND, wanted)) {
             ok = handleMessage(msg);
             gst_message_unref(msg);
         }
+        // Không có nhánh ghi thì GStreamer không báo ASYNC_DONE, nên có hình là coi như Online
+        if (ok && !record && state_ == CameraState::Connecting && stats.lastData > startTime)
+            setState(CameraState::Online);
 
         // Online một lúc mới coi là ổn. Nếu quên số lần lỗi ngay khi Online thì lúc ổ đầy
         // camera sẽ kết nối lại liên tục mỗi giây
@@ -179,7 +186,7 @@ void CameraSession::runOnce() {
         else if (g_get_monotonic_time() - onlineSince > kStableTime) failures_ = 0;
 
         // Báo khi bắt đầu có hình, và báo lại nếu camera đổi độ phân giải
-        const std::string video = describeVideo(sink);
+        const std::string video = describeVideo(tee);
         if (!video.empty() && video != lastVideo) {
             logInfo(cfg_.name + ": " + video);
             lastVideo = video;
@@ -213,7 +220,7 @@ void CameraSession::runOnce() {
         gst_object_unref(in);
         if (GstMessage* eos = gst_bus_timed_pop_filtered(bus, 5 * GST_SECOND, GST_MESSAGE_EOS))
             gst_message_unref(eos);
-        else
+        else if (record)
             logError(cfg_.name + ": file ghi cuối có thể chưa đóng xong");
     }
     
@@ -222,26 +229,38 @@ void CameraSession::runOnce() {
 void CameraSession::run() {
     try {
         while (!stop_) {
+            // Đặt writing_ trước rồi mới đọc recording_: ai vừa cho dừng ghi mà thấy writing_ là false
+            // thì chắc chắn không còn file nào được mở nữa
+            writing_ = true;
+            const bool record = recording_;
+            writing_ = record;
             try {
-                runOnce();
+                runOnce(record);
             } catch (const StorageError& e) {       // ổ ghi có thể dùng lại được, nên thử lại như mất kết nối
                 logError(cfg_.name + ": " + e.what());
                 setState(CameraState::Offline);
             }
+            writing_ = false;
             if (stop_) break;
             // Thử lại với mật khẩu sai có thể làm camera khóa tài khoản
             if (state_ == CameraState::AuthFailed) return;
 
+            if (recording_ != record) {            // không phải lỗi, nên kết nối lại ngay
+                logInfo(cfg_.name + (record ? ": dừng ghi, vẫn xem trực tiếp được" : ": ghi hình trở lại"));
+                continue;
+            }
+
             const auto delay = reconnectDelay(++failures_);
             logInfo(cfg_.name + ": kết nối lại sau " + std::to_string(delay.count()) + " ms");
             const auto until = std::chrono::steady_clock::now() + delay;
-            while (!stop_ && std::chrono::steady_clock::now() < until)
+            while (!stop_ && recording_ == record && std::chrono::steady_clock::now() < until)
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
     } catch (const std::exception& e) {
         // Lỗi cài đặt hoặc cấu hình, thử lại cũng vô ích. Không để lọt ra ngoài làm chết cả chương trình.
         logError(cfg_.name + ": " + e.what());
     }
+    writing_ = false;
     setState(CameraState::Offline);
 }
 

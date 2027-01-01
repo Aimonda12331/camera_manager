@@ -17,6 +17,8 @@ Dữ liệu trả về là JSON, mã hóa UTF-8, trừ API tải bản ghi. Ph�
 | DELETE | `/api/cameras/{name}` | Xóa một camera, giữ lại bản ghi cũ |
 | POST | `/api/cameras/{name}/start` | Bật một camera |
 | POST | `/api/cameras/{name}/stop` | Tắt một camera |
+| POST | `/api/cameras/{name}/recording/stop` | Dừng ghi, vẫn xem trực tiếp được |
+| POST | `/api/cameras/{name}/recording/start` | Ghi hình trở lại |
 | GET | `/api/recordings` | Tìm file đã ghi |
 | GET | `/api/recordings/{name}/{file}` | Tải hoặc xem một file |
 
@@ -67,8 +69,8 @@ Kết quả `200`:
 
 ```json
 [
-  {"name": "cam_1", "state": "Online", "fps": 25.0, "mbps": 1.93},
-  {"name": "usb_1", "state": "Stopped", "fps": 0.0, "mbps": 0.00}
+  {"name": "cam_1", "state": "Online", "fps": 25.0, "mbps": 1.93, "recording": true},
+  {"name": "usb_1", "state": "Stopped", "fps": 0.0, "mbps": 0.00, "recording": true}
 ]
 ```
 
@@ -78,13 +80,14 @@ Kết quả `200`:
 | `state` | chuỗi | Trạng thái, xem bảng dưới |
 | `fps` | số | Số khung hình nhận được mỗi giây |
 | `mbps` | số | Tốc độ dữ liệu hình, tính bằng megabit mỗi giây |
+| `recording` | đúng/sai | `false` khi đã cho dừng ghi bằng API. Camera chỉ thật sự ghi khi `Online` và mục này là `true` |
 
 `fps` và `mbps` cập nhật mỗi 5 giây. Khoảng 5 giây đầu sau khi camera `Online`, hai số này có thể vẫn là 0. Khi camera không `Online`, chúng luôn là 0.
 
 | `state` | Ý nghĩa |
 |---|---|
 | `Connecting` | Đang kết nối |
-| `Online` | Đang nhận và ghi hình |
+| `Online` | Đang nhận hình |
 | `Offline` | Mất kết nối hoặc gặp lỗi. Mất kết nối hay lỗi ổ ghi thì tự thử lại, lỗi cài đặt thì không |
 | `AuthFailed` | Sai tài khoản hoặc mật khẩu, không tự thử lại |
 | `Stopping` | Đang tắt dở, chờ đóng file |
@@ -171,6 +174,34 @@ curl -H "Authorization: Bearer $TOKEN" -d "" http://<IP>:8080/api/cameras/cam_1/
 | `409` | `{"error":"camera đang tắt dở, thử lại sau"}` | Sau khoảng 20 giây vẫn chưa tắt xong, thường do ổ ghi bị treo. Việc tắt vẫn tiếp tục ở phía sau |
 
 Lệnh này chỉ trả lời sau khi đóng xong file, nên có thể mất vài giây. Với cả `start` và `stop`, nên đặt thời gian chờ phía gọi từ 30 giây trở lên.
+
+## POST /api/cameras/{name}/recording/stop
+
+Dừng ghi một camera nhưng camera vẫn chạy, nên vẫn xem trực tiếp được. Muốn tắt hẳn camera thì dùng `/stop`.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -d "" http://<IP>:8080/api/cameras/cam_1/recording/stop
+```
+
+| Mã | Nội dung | Khi nào |
+|---|---|---|
+| `200` | `{"ok":true}` | Đã đóng xong file, không ghi nữa. Gọi lại khi đã dừng ghi thì vẫn `200` |
+| `404` | `{"error":"không có camera này"}` | Không có camera tên này |
+| `409` | `{"error":"chưa đóng xong file đang ghi, thử lại sau"}` | Sau khoảng 20 giây vẫn chưa đóng xong file, thường do ổ ghi bị treo |
+
+- Camera kết nối lại sau lệnh này, nên hình trực tiếp bị đứng vài giây. Camera khác không bị ảnh hưởng.
+- Lựa chọn này được giữ khi tắt rồi bật camera, nhưng **không lưu vào file cấu hình**: chương trình chạy lại thì mọi camera đều ghi.
+- Xem camera nào đang dừng ghi: `recording` là `false` trong `GET /api/cameras`.
+
+## POST /api/cameras/{name}/recording/start
+
+Ghi hình trở lại, vào một file mới. Camera đang ghi thì không có gì thay đổi. Camera đang tắt thì vẫn tắt, lần bật sau sẽ ghi.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -d "" http://<IP>:8080/api/cameras/cam_1/recording/start
+```
+
+Trả về `200` ngay, `404` nếu không có camera tên này. File mới xuất hiện sau khi camera kết nối lại, thường trong vài giây.
 
 ## GET /api/recordings
 

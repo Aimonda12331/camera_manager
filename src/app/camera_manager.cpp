@@ -62,7 +62,7 @@ CommandResult CameraManager::start(const std::string& name) {
         if (!it->second->finished()) return CommandResult::Ok;     // đang chạy rồi thì thôi
         sessions_.erase(it);                 // phiên cũ đã thôi hẳn (sai mật khẩu, lỗi cài đặt): tạo phiên mới
     }
-    auto session = std::make_unique<CameraSession>(*cfg, live_);
+    auto session = std::make_unique<CameraSession>(*cfg, live_, notRecording_.count(name) == 0);
     session->start();
     sessions_[name] = std::move(session);
     return CommandResult::Ok;
@@ -87,6 +87,29 @@ CommandResult CameraManager::stop(const std::string& name) {
     sessions_.erase(it);
     stopping_.insert(name);
     return waitUntilStopped(lock, name) ? CommandResult::Ok : CommandResult::Busy;
+}
+
+CommandResult CameraManager::setRecording(const std::string& name, bool on) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!findConfig(name)) return CommandResult::NotFound;
+    if (on) notRecording_.erase(name);
+    else notRecording_.insert(name);
+
+    const auto it = sessions_.find(name);
+    if (it != sessions_.end()) it->second->setRecording(on);
+    if (on) return CommandResult::Ok;
+
+    // Nhả khóa giữa các lần hỏi, nên mỗi lần phải tìm lại: camera có thể vừa bị tắt hoặc xóa
+    const auto until = std::chrono::steady_clock::now() + kStopWait;
+    for (;;) {
+        const auto now = sessions_.find(name);
+        const bool closing = now != sessions_.end() ? now->second->writing() : stopping_.count(name) > 0;
+        if (!closing || notRecording_.count(name) == 0) return CommandResult::Ok;
+        if (std::chrono::steady_clock::now() > until) return CommandResult::Busy;
+        lock.unlock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        lock.lock();
+    }
 }
 
 CommandResult CameraManager::add(const CameraConfig& camera) {
@@ -138,6 +161,7 @@ CommandResult CameraManager::remove(const std::string& name) {
         std::lock_guard<std::mutex> lock(mutex_);
         configs_.erase(std::remove_if(configs_.begin(), configs_.end(),
                                       [&](const CameraConfig& c) { return c.name == name; }), configs_.end());
+        notRecording_.erase(name);           // thêm lại camera cùng tên thì ghi bình thường
         removing_.clear();
     }
     live_.removeCamera(name);
@@ -161,7 +185,7 @@ std::vector<CameraStatus> CameraManager::status() const {
         const auto it = sessions_.find(cfg.name);
         if (it != sessions_.end()) list.push_back(it->second->status());
         else list.push_back({cfg.name, stopping_.count(cfg.name) ? CameraState::Stopping : CameraState::Stopped,
-                             0.0, 0.0});
+                             0.0, 0.0, notRecording_.count(cfg.name) == 0});
     }
     return list;
 }

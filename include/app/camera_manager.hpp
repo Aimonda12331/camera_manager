@@ -61,6 +61,17 @@ public:
     CommandResult stop(const std::string& name);
 
     /**
+     * @brief Cho ghi hoặc dừng ghi một camera. Camera vẫn chạy nên vẫn xem trực tiếp được.
+     *
+     * Camera kết nối lại nên mất hình vài giây. Lựa chọn được giữ khi tắt rồi bật camera,
+     * nhưng chương trình chạy lại thì mọi camera đều ghi.
+     *
+     * @param on false thì chờ tới khi đóng xong file đang ghi
+     * @return CommandResult::Busy nếu sau khoảng 20 giây vẫn chưa đóng xong file
+     */
+    CommandResult setRecording(const std::string& name, bool on);
+
+    /**
      * @brief Thêm một camera, lưu vào file cấu hình rồi chạy ngay nếu `enabled`.
      * @param camera tên phải hợp lệ sẵn, xem parseCameraForm()
      * @return CommandResult::Exists nếu đã có camera tên này, trong chương trình hoặc trong file cấu hình
@@ -89,9 +100,10 @@ private:
     std::mutex editMutex_;                                            ///< Mỗi lúc chỉ một lệnh thêm hoặc xóa. Khóa trước mutex_
     std::vector<CameraConfig> configs_;                               ///< Mọi camera trong YAML
     RtspRestreamer& live_;
-    mutable std::mutex mutex_;                                        ///< Bảo vệ configs_, sessions_, stopping_, removing_
+    mutable std::mutex mutex_;                                        ///< Bảo vệ configs_, sessions_, stopping_, removing_, notRecording_
     std::map<std::string, std::unique_ptr<CameraSession>> sessions_;  ///< Chỉ camera đang chạy
     std::set<std::string> stopping_;                                  ///< Camera đang tắt dở
+    std::set<std::string> notRecording_;                              ///< Camera được cho dừng ghi
     std::string removing_;                                            ///< Camera đang bị xóa, rỗng nếu không có
     std::condition_variable stopped_;                                 ///< Báo khi một camera tắt xong
 };

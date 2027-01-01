@@ -18,7 +18,7 @@ for arg in "$@"; do
     esac
 done
 
-PASSED=0; FAILED=0; WARNED=0; STARTED=0; TOKEN=""; ADDED=0
+PASSED=0; FAILED=0; WARNED=0; STARTED=0; TOKEN=""; ADDED=0; PAUSED=""
 TMP="$(mktemp -d)"
 ok()      { PASSED=$((PASSED + 1)); echo "  [ĐẠT]   $1"; }
 bad()     { FAILED=$((FAILED + 1)); echo "  [LỖI]   $1"; }
@@ -50,6 +50,7 @@ watch_live() {  # $1 = camera, $2 = mật khẩu RTSP. Đạt khi nhận đủ 1
 }
 finish() {
     [ "$ADDED" = 1 ] && call -X DELETE "$API/api/cameras/$NEW" > /dev/null     # bị ngắt giữa chừng thì vẫn dọn
+    [ -n "$PAUSED" ] && call -d "" "$API/api/cameras/$PAUSED/recording/start" > /dev/null  # không để camera ngừng ghi
     [ -n "$TOKEN" ] && call -d "" "$API/api/logout" > /dev/null
     if [ "$STARTED" = 1 ]; then echo; bash camera.sh stop --cam; fi     # chỉ tắt nếu script này đã bật
     rm -rf "$TMP"
@@ -153,6 +154,7 @@ done < <(grep -o '"name":"[^"]*","state":"[^"]*"' "$TMP/body" | sed 's/"name":"\
 mapfile -t cams < <(online_cameras)
 expect "bật camera không tồn tại" 404 "$(call -d "" "$API/api/cameras/khong_co/start")"
 expect "xóa camera không tồn tại" 404 "$(call -X DELETE "$API/api/cameras/khong_co")"
+expect "dừng ghi camera không tồn tại" 404 "$(call -d "" "$API/api/cameras/khong_co/recording/stop")"
 expect "thêm camera sai tên" 400 "$(call --data-urlencode "name=../x" -d "url=rtsp://127.0.0.1:1/x" "$API/api/cameras")"
 expect "thêm camera thiếu url" 400 "$(call -d "name=thieu_url" "$API/api/cameras")"
 
@@ -208,6 +210,21 @@ if [ "$FULL" = 1 ] && [ "${#cams[@]}" -gt 0 ]; then
     expect "bật" 200 "$(call -d "" "$API/api/cameras/$cam/start")"
     for _ in $(seq 30); do [ "$(state_of "$cam")" = Online ] && break; sleep 1; done
     expect "Online lại trong 30 giây" Online "$(state_of "$cam")"
+
+    section "Dừng ghi $cam, vẫn xem được"
+    size_of() { stat -c %s "recordings/$1"/*.mkv 2> /dev/null | awk '{s += $1} END {printf "%d", s}'; }
+    PAUSED="$cam"
+    expect "dừng ghi" 200 "$(call -d "" "$API/api/cameras/$cam/recording/stop")"
+    for _ in $(seq 30); do [ "$(state_of "$cam")" = Online ] && break; sleep 1; done
+    expect "camera vẫn Online" Online "$(state_of "$cam")"
+    before="$(size_of "$cam")"; sleep 5
+    expect "file ghi không tăng thêm" "$before" "$(size_of "$cam")"
+    if watch_live "$cam" "$TOKEN" 1; then ok "vẫn xem trực tiếp được"; else bad "không xem trực tiếp được"; fi
+    expect "ghi lại" 200 "$(call -d "" "$API/api/cameras/$cam/recording/start")"
+    PAUSED=""
+    for _ in $(seq 30); do [ "$(size_of "$cam")" -gt "$((before + 100000))" ] && break; sleep 1; done
+    if [ "$(size_of "$cam")" -gt "$((before + 100000))" ]; then ok "ghi hình trở lại trong 30 giây"
+    else bad "sau 30 giây vẫn chưa ghi lại"; fi
 
     section "Thêm và xóa camera"
     NEW=test_them_xoa; config=config/camera_IP.yaml     # camera giả, không kết nối được

@@ -66,6 +66,17 @@ int main(int argc, char** argv) {
         CHECK(manager.status().at(0).state != CameraState::Stopped);
         manager.stop("cam_thu");
         CHECK(manager.status().at(0).state == CameraState::Stopped);
+
+        // Dừng ghi: được nhớ khi camera tắt rồi bật lại, tới khi cho ghi trở lại
+        CHECK(manager.setRecording("khong_co", false) == CommandResult::NotFound);
+        CHECK(manager.status().at(0).recording);
+        CHECK(manager.setRecording("cam_thu", false) == CommandResult::Ok);
+        CHECK(!manager.status().at(0).recording);
+        manager.start("cam_thu");
+        CHECK(!manager.status().at(0).recording);
+        CHECK(manager.setRecording("cam_thu", true) == CommandResult::Ok);
+        CHECK(manager.status().at(0).recording);
+        CHECK(manager.setRecording("cam_thu", false) == CommandResult::Ok);
     }
     std::cout.rdbuf(screen);
 

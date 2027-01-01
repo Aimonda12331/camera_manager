@@ -50,6 +50,7 @@ Danh sách dưới đây dựa trên mã nguồn. "Đã có" nghĩa là đã vi�
 ### REST API
 - Xem danh sách và trạng thái camera, bật hoặc tắt một camera, ở cổng 8080.
 - Thêm và xóa camera khi đang chạy, lưu vào file cấu hình, không ảnh hưởng camera khác. Xóa camera thì giữ lại bản ghi cũ. Mới thử trên PC, chưa chạy trên Jetson.
+- Dừng ghi một camera mà vẫn xem trực tiếp được. Chương trình chạy lại thì ghi bình thường. Mới thử trên PC, chưa chạy trên Jetson.
 - Tìm bản ghi theo camera và thời gian, tải hoặc xem từng file.
 - Đăng nhập bằng tài khoản, mật khẩu băm Argon2id. Mọi API khác cần token, token có hạn 12 giờ. Đăng nhập sai thì khóa tạm theo IP, từ 1 giây tăng dần tới 15 phút.
 - Cách dùng: xem [API.md](API.md).
